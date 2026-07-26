@@ -5,16 +5,31 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SysCtrl</title>
   <style>
+    /*
+      RESPONSIVE SCALING APPROACH:
+      This design uses CSS clamp() for font sizes and spacing, combined with
+      viewport-relative units (vw/vh) for proportional scaling. This ensures
+      the entire layout scales uniformly when the window is resized (minimized/maximized)
+      without reflowing into different column counts. The clamp() function provides
+      guardrails to prevent text from becoming too small or too large.
+      
+      Example: font-size: clamp(0.8rem, 1.5vw, 1.2rem)
+      - Minimum: 0.8rem (fallback for very small screens)
+      - Preferred: 1.5vw (scales with viewport width)
+      - Maximum: 1.2rem (cap for very large screens)
+    */
+    
     * { box-sizing: border-box; margin: 0; padding: 0; }
     :root {
-      --surface-0: #1a1d23;
-      --surface-1: #21252d;
-      --surface-2: #2a2f3a;
-      --border: #3a4150;
-      --border-strong: #4a5263;
-      --text-primary: #e6e9ef;
-      --text-secondary: #aab2c0;
-      --text-muted: #6b7280;
+      /* Dark neomorphic base: mid-dark tone (#1e1e26) for proper shadow contrast */
+      --surface-0: #1e1e26;
+      --surface-1: #262d38;
+      --surface-2: #2d3542;
+      --border: #3a4555;
+      --border-strong: #4a5a70;
+      --text-primary: #e8ecf5;
+      --text-secondary: #b0b8c8;
+      --text-muted: #7a8492;
       --accent: #4a9eff;
       --accent-gpu: #f5a623;
       --accent-ram: #a855f7;
@@ -24,61 +39,425 @@
       --text-success: #34d399;
       --text-danger: #f87171;
       --text-warning: #fbbf24;
+      /* Neomorphic shadows */
+      --shadow-dark: 6px 6px 12px rgba(0, 0, 0, 0.5);
+      --shadow-light: -6px -6px 12px rgba(255, 255, 255, 0.03);
+      --shadow-inset-dark: inset 3px 3px 6px rgba(0, 0, 0, 0.5);
+      --shadow-inset-light: inset -3px -3px 6px rgba(255, 255, 255, 0.03);
     }
-    .app { display: flex; height: 100vh; background: var(--surface-1); font-size: 13px; color: var(--text-primary); }
-    .sidebar { width: 190px; border-right: 0.5px solid var(--border); display: flex; flex-direction: column; background: var(--surface-0); padding: 14px 0; flex-shrink: 0; }
-    .sidebar-logo { padding: 0 16px 14px; border-bottom: 0.5px solid var(--border); margin-bottom: 10px; }
-    .sidebar-logo p { font-size: 16px; font-weight: 600; }
-    .sidebar-logo span { font-size: 11px; color: var(--text-muted); }
-    .nav-section { padding: 4px 8px; margin-top: 4px; }
-    .nav-section-label { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); padding: 0 8px; margin-bottom: 4px; }
-    .nav-item { display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 6px; cursor: pointer; color: var(--text-secondary); transition: background .1s; user-select: none; }
-    .nav-item:hover { background: var(--surface-1); }
-    .nav-item.active { background: var(--surface-2); color: var(--text-primary); border: 0.5px solid var(--border); }
-    .nav-item i { font-size: 16px; width: 18px; text-align: center; }
-    .nav-item span { font-size: 13px; }
-    .nav-future { opacity: .45; cursor: default; }
-    .main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
-    .topbar { padding: 12px 20px; border-bottom: 0.5px solid var(--border); display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; }
-    .topbar-left p { font-size: 15px; font-weight: 500; }
-    .topbar-left span { font-size: 12px; color: var(--text-muted); }
-    .status-pill { display: flex; align-items: center; gap: 6px; background: var(--bg-success); border: 0.5px solid var(--border-success); border-radius: 20px; padding: 4px 10px; font-size: 12px; color: var(--text-success); }
-    .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-    .content { flex: 1; overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 16px; }
-    .view { display: none; flex-direction: column; gap: 16px; }
-    .view.active { display: flex; }
+    
+    .app { 
+      display: flex; 
+      height: 100vh; 
+      background: var(--surface-0); 
+      font-size: clamp(0.8rem, 1.3vw, 1rem); 
+      color: var(--text-primary); 
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+    
+    .sidebar { 
+      width: clamp(160px, 18vw, 220px); 
+      border-right: 1px solid var(--border); 
+      display: flex; 
+      flex-direction: column; 
+      background: var(--surface-0); 
+      padding: clamp(10px, 1.5vw, 16px) 0; 
+      flex-shrink: 0;
+      box-shadow: var(--shadow-dark), var(--shadow-light);
+    }
+    
+    .sidebar-logo { 
+      padding: 0 clamp(12px, 1.5vw, 16px) clamp(8px, 1.2vw, 12px); 
+      border-bottom: 1px solid var(--border); 
+      margin-bottom: clamp(6px, 1vw, 10px); 
+    }
+    
+    .sidebar-logo p { 
+      font-size: clamp(1.1rem, 1.8vw, 1.4rem); 
+      font-weight: 700; 
+      letter-spacing: -0.5px;
+    }
+    
+    .sidebar-logo span { 
+      font-size: clamp(0.7rem, 1vw, 0.85rem); 
+      color: var(--text-muted); 
+      margin-top: 2px;
+      display: block;
+    }
+    
+    .nav-section { 
+      padding: clamp(4px, 0.8vw, 8px) clamp(6px, 1vw, 10px); 
+      margin-top: clamp(4px, 0.8vw, 8px); 
+    }
+    
+    .nav-section-label { 
+      font-size: clamp(0.65rem, 0.9vw, 0.8rem); 
+      text-transform: uppercase; 
+      letter-spacing: 0.08em; 
+      color: var(--text-muted); 
+      padding: 0 clamp(6px, 1vw, 10px); 
+      margin-bottom: clamp(3px, 0.6vw, 6px); 
+      font-weight: 600;
+    }
+    
+    .nav-item { 
+      display: flex; 
+      align-items: center; 
+      gap: clamp(6px, 1vw, 10px); 
+      padding: clamp(7px, 1.2vw, 10px); 
+      border-radius: 12px; 
+      cursor: pointer; 
+      color: var(--text-secondary); 
+      transition: all 0.15s ease; 
+      user-select: none;
+      box-shadow: var(--shadow-dark), var(--shadow-light);
+    }
+    
+    .nav-item:hover { 
+      background: var(--surface-1); 
+      color: var(--text-primary);
+    }
+    
+    .nav-item:active { 
+      box-shadow: var(--shadow-inset-dark), var(--shadow-inset-light);
+    }
+    
+    .nav-item.active { 
+      background: var(--surface-1); 
+      color: var(--text-primary); 
+      box-shadow: var(--shadow-inset-dark), var(--shadow-inset-light);
+    }
+    
+    .nav-item i { 
+      font-size: clamp(1rem, 1.5vw, 1.2rem); 
+      width: clamp(16px, 2vw, 20px); 
+      text-align: center; 
+    }
+    
+    .nav-item span { 
+      font-size: clamp(0.8rem, 1.2vw, 0.95rem); 
+      font-weight: 500;
+    }
+    
+    .nav-future { 
+      opacity: 0.4; 
+      cursor: default; 
+    }
+    
+    .main { 
+      flex: 1; 
+      display: flex; 
+      flex-direction: column; 
+      overflow: hidden; 
+    }
+    
+    .topbar { 
+      padding: clamp(10px, 1.5vw, 14px) clamp(16px, 2vw, 24px); 
+      border-bottom: 1px solid var(--border); 
+      display: flex; 
+      align-items: center; 
+      justify-content: space-between; 
+      flex-shrink: 0;
+      box-shadow: var(--shadow-dark), var(--shadow-light);
+    }
+    
+    .topbar-left p { 
+      font-size: clamp(1rem, 1.6vw, 1.2rem); 
+      font-weight: 600; 
+      margin-bottom: 2px;
+    }
+    
+    .topbar-left span { 
+      font-size: clamp(0.75rem, 1.1vw, 0.9rem); 
+      color: var(--text-muted); 
+    }
+    
+    .status-pill { 
+      display: flex; 
+      align-items: center; 
+      gap: clamp(4px, 0.8vw, 8px); 
+      background: var(--bg-success); 
+      border: 1px solid var(--border-success); 
+      border-radius: 20px; 
+      padding: clamp(4px, 0.8vw, 6px) clamp(8px, 1.2vw, 12px); 
+      font-size: clamp(0.75rem, 1vw, 0.9rem); 
+      color: var(--text-success);
+      box-shadow: var(--shadow-dark), var(--shadow-light);
+    }
+    
+    .dot { 
+      width: 6px; 
+      height: 6px; 
+      border-radius: 50%; 
+      background: currentColor; 
+    }
+    
+    .content { 
+      flex: 1; 
+      overflow-y: auto; 
+      padding: clamp(12px, 1.8vw, 18px) clamp(14px, 2vw, 22px); 
+      display: flex; 
+      flex-direction: column; 
+      gap: clamp(8px, 1.5vw, 14px); 
+    }
+    
+    .view { 
+      display: none; 
+      flex-direction: column; 
+      gap: clamp(8px, 1.5vw, 14px); 
+    }
+    
+    .view.active { 
+      display: flex; 
+    }
 
-    /* Spec sections */
-    .section { background: var(--surface-2); border: 0.5px solid var(--border); border-radius: 10px; padding: 14px; }
-    .section-title { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; margin-bottom: 10px; }
-    .section-title i { font-size: 15px; color: var(--text-muted); }
-    .badge { font-size: 10px; font-weight: 600; padding: 1px 7px; border-radius: 10px; background: rgba(74,158,255,.18); color: var(--accent); border: 0.5px solid rgba(74,158,255,.4); }
-    .badge.integrated { background: rgba(52,211,153,.16); color: var(--text-success); border-color: var(--border-success); }
-    .spec-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
-    .spec { background: var(--surface-1); border: 0.5px solid var(--border); border-radius: 8px; padding: 10px 12px; }
-    .spec .label { font-size: 11px; color: var(--text-muted); margin-bottom: 3px; }
-    .spec .value { font-size: 15px; font-weight: 500; }
-    .spec .value.small { font-size: 13px; }
-    .spec .sub { font-size: 11px; color: var(--text-secondary); margin-top: 2px; }
-    .bar-track { height: 4px; background: var(--border-strong); border-radius: 2px; margin-top: 7px; overflow: hidden; }
-    .bar-fill { height: 4px; border-radius: 2px; transition: width .4s ease; }
-    .gpu-card { border: 0.5px solid var(--border); border-radius: 8px; padding: 12px; margin-top: 10px; background: var(--surface-1); }
-    .gpu-card:first-of-type { margin-top: 0; }
-    .gpu-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-    .gpu-head .name { font-size: 14px; font-weight: 500; }
+    /* Spec sections with neomorphic dual-shadow */
+    .section { 
+      background: var(--surface-1); 
+      border: 1px solid var(--border); 
+      border-radius: 18px; 
+      padding: clamp(10px, 1.5vw, 16px); 
+      box-shadow: var(--shadow-dark), var(--shadow-light);
+    }
+    
+    .section-title { 
+      font-size: clamp(0.85rem, 1.3vw, 1rem); 
+      font-weight: 700; 
+      display: flex; 
+      align-items: center; 
+      gap: clamp(4px, 0.8vw, 8px); 
+      margin-bottom: clamp(6px, 1.2vw, 10px); 
+      letter-spacing: -0.3px;
+    }
+    
+    .section-title i { 
+      font-size: clamp(0.9rem, 1.4vw, 1.1rem); 
+      color: var(--text-muted); 
+    }
+    
+    .badge { 
+      font-size: clamp(0.65rem, 0.95vw, 0.8rem); 
+      font-weight: 700; 
+      padding: clamp(2px, 0.4vw, 4px) clamp(5px, 0.8vw, 8px); 
+      border-radius: 10px; 
+      background: rgba(74, 158, 255, 0.15); 
+      color: var(--accent); 
+      border: 1px solid rgba(74, 158, 255, 0.35);
+      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+    }
+    
+    .badge.integrated { 
+      background: rgba(52, 211, 153, 0.15); 
+      color: var(--text-success); 
+      border-color: var(--border-success); 
+    }
+    
+    .spec-grid { 
+      display: grid; 
+      grid-template-columns: repeat(auto-fill, minmax(clamp(140px, 18vw, 180px), 1fr)); 
+      gap: clamp(6px, 1.2vw, 10px); 
+    }
+    
+    .spec { 
+      background: var(--surface-0); 
+      border: 1px solid var(--border); 
+      border-radius: 14px; 
+      padding: clamp(8px, 1.2vw, 12px); 
+      box-shadow: var(--shadow-dark), var(--shadow-light);
+    }
+    
+    .spec .label { 
+      font-size: clamp(0.7rem, 1vw, 0.85rem); 
+      color: var(--text-muted); 
+      margin-bottom: clamp(2px, 0.4vw, 4px); 
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    
+    .spec .value { 
+      font-size: clamp(0.95rem, 1.5vw, 1.1rem); 
+      font-weight: 600; 
+      color: var(--text-primary);
+    }
+    
+    .spec .value.small { 
+      font-size: clamp(0.8rem, 1.2vw, 0.95rem); 
+    }
+    
+    .spec .sub { 
+      font-size: clamp(0.7rem, 1vw, 0.85rem); 
+      color: var(--text-secondary); 
+      margin-top: clamp(2px, 0.4vw, 4px); 
+    }
+    
+    /* Inset progress bar track with neomorphic inset shadows */
+    .bar-track { 
+      height: clamp(3px, 0.5vw, 5px); 
+      background: var(--surface-2); 
+      border-radius: 3px; 
+      margin-top: clamp(5px, 1vw, 8px); 
+      overflow: hidden;
+      box-shadow: var(--shadow-inset-dark), var(--shadow-inset-light);
+    }
+    
+    /* Raised fill bar with subtle glow */
+    .bar-fill { 
+      height: clamp(3px, 0.5vw, 5px); 
+      border-radius: 3px; 
+      transition: width 0.4s ease; 
+      box-shadow: 0 0 8px currentColor;
+    }
+    
+    .gpu-card { 
+      border: 1px solid var(--border); 
+      border-radius: 14px; 
+      padding: clamp(10px, 1.5vw, 14px); 
+      margin-top: clamp(6px, 1.2vw, 10px); 
+      background: var(--surface-0);
+      box-shadow: var(--shadow-dark), var(--shadow-light);
+    }
+    
+    .gpu-card:first-of-type { 
+      margin-top: 0; 
+    }
+    
+    .gpu-head { 
+      display: flex; 
+      align-items: center; 
+      gap: clamp(6px, 1vw, 10px); 
+      margin-bottom: clamp(6px, 1.2vw, 10px); 
+    }
+    
+    .gpu-head .name { 
+      font-size: clamp(0.9rem, 1.3vw, 1.05rem); 
+      font-weight: 600; 
+    }
 
     /* Graphs view */
-    .graph-toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-    .graph-tab { padding: 6px 14px; border-radius: 6px; cursor: pointer; background: var(--surface-2); border: 0.5px solid var(--border); color: var(--text-secondary); }
-    .graph-tab.active { background: var(--surface-1); color: var(--text-primary); border-color: var(--accent); }
-    .graph-panel { background: var(--surface-2); border: 0.5px solid var(--border); border-radius: 10px; padding: 14px; }
-    .graph-title { font-size: 13px; font-weight: 500; margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }
-    .chart-area { width: 100%; height: 240px; position: relative; border-radius: 4px; overflow: hidden; background: var(--surface-1); }
-    .chart-legend { display: flex; gap: 16px; margin-top: 10px; flex-wrap: wrap; }
-    .chart-legend-item { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text-secondary); }
-    .chart-legend-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
-    .sub-select { background: var(--surface-1); color: var(--text-primary); border: 0.5px solid var(--border); border-radius: 6px; padding: 5px 8px; font-size: 12px; }
-    .empty { color: var(--text-muted); font-size: 13px; padding: 20px; text-align: center; }
+    .graph-toolbar { 
+      display: flex; 
+      gap: clamp(6px, 1vw, 10px); 
+      flex-wrap: wrap; 
+      align-items: center;
+      padding: clamp(8px, 1.2vw, 12px);
+      background: var(--surface-1);
+      border-radius: 14px;
+      box-shadow: var(--shadow-dark), var(--shadow-light);
+    }
+    
+    .graph-tab { 
+      padding: clamp(5px, 0.8vw, 8px) clamp(10px, 1.5vw, 14px); 
+      border-radius: 10px; 
+      cursor: pointer; 
+      background: var(--surface-0); 
+      border: 1px solid var(--border); 
+      color: var(--text-secondary);
+      font-size: clamp(0.8rem, 1.1vw, 0.95rem);
+      font-weight: 500;
+      transition: all 0.15s ease;
+      box-shadow: var(--shadow-dark), var(--shadow-light);
+    }
+    
+    .graph-tab:hover {
+      color: var(--text-primary);
+    }
+    
+    .graph-tab:active {
+      box-shadow: var(--shadow-inset-dark), var(--shadow-inset-light);
+    }
+    
+    .graph-tab.active { 
+      background: var(--surface-2); 
+      color: var(--text-primary); 
+      border-color: var(--accent);
+      box-shadow: var(--shadow-inset-dark), var(--shadow-inset-light);
+    }
+    
+    .graph-panel { 
+      background: var(--surface-1); 
+      border: 1px solid var(--border); 
+      border-radius: 18px; 
+      padding: clamp(12px, 1.8vw, 16px);
+      box-shadow: var(--shadow-dark), var(--shadow-light);
+    }
+    
+    .graph-title { 
+      font-size: clamp(0.9rem, 1.4vw, 1.1rem); 
+      font-weight: 700; 
+      margin-bottom: clamp(8px, 1.2vw, 12px); 
+      display: flex; 
+      align-items: center; 
+      gap: clamp(6px, 1vw, 10px); 
+    }
+    
+    .chart-area { 
+      width: 100%; 
+      height: clamp(180px, 30vh, 280px); 
+      position: relative; 
+      border-radius: 10px; 
+      overflow: hidden; 
+      background: var(--surface-0);
+      box-shadow: var(--shadow-inset-dark), var(--shadow-inset-light);
+    }
+    
+    .chart-legend { 
+      display: flex; 
+      gap: clamp(10px, 1.5vw, 16px); 
+      margin-top: clamp(8px, 1.2vw, 12px); 
+      flex-wrap: wrap; 
+    }
+    
+    .chart-legend-item { 
+      display: flex; 
+      align-items: center; 
+      gap: clamp(4px, 0.8vw, 6px); 
+      font-size: clamp(0.75rem, 1vw, 0.9rem); 
+      color: var(--text-secondary); 
+    }
+    
+    .chart-legend-dot { 
+      width: 8px; 
+      height: 8px; 
+      border-radius: 50%; 
+      flex-shrink: 0; 
+    }
+    
+    .sub-select { 
+      background: var(--surface-0); 
+      color: var(--text-primary); 
+      border: 1px solid var(--border); 
+      border-radius: 8px; 
+      padding: clamp(4px, 0.8vw, 6px) clamp(6px, 1vw, 10px); 
+      font-size: clamp(0.8rem, 1.1vw, 0.95rem);
+      box-shadow: var(--shadow-dark), var(--shadow-light);
+      cursor: pointer;
+    }
+    
+    .empty { 
+      color: var(--text-muted); 
+      font-size: clamp(0.8rem, 1.2vw, 0.95rem); 
+      padding: clamp(12px, 1.5vw, 16px); 
+      text-align: center; 
+    }
+    
+    /* Scrollbar styling for dark theme */
+    ::-webkit-scrollbar {
+      width: 8px;
+    }
+    
+    ::-webkit-scrollbar-track {
+      background: var(--surface-0);
+    }
+    
+    ::-webkit-scrollbar-thumb {
+      background: var(--border);
+      border-radius: 4px;
+    }
+    
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--border-strong);
+    }
   </style>
 </head>
 <body>
@@ -193,11 +572,11 @@
             </div>
           </div>
 
-      <!-- Fans -->
-      <div class="section">
-        <div class="section-title"><i>🌬️</i> Fans</div>
-        <div id="fan-container"><div class="empty">Fan telemetry not available on this device</div></div>
-      </div>
+          <!-- Fans -->
+          <div class="section">
+            <div class="section-title"><i>🌬️</i> Fans</div>
+            <div id="fan-container"><div class="empty">Fan telemetry not available on this device</div></div>
+          </div>
 
           <!-- Storage -->
           <div class="section">
