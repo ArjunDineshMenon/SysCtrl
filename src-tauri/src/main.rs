@@ -3,6 +3,7 @@
 mod host;
 mod ipc;
 mod sensors;
+mod specs;
 
 use ipc::AppState;
 use std::sync::Mutex;
@@ -28,6 +29,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             ipc::get_snapshot,
             ipc::get_host_info,
+            ipc::get_system_specs,
             ipc::set_fan_speed,
         ])
         .setup(|app| {

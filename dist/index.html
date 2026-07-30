@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>SysCtrl</title>
+  <title>SysCtrl — System Control</title>
+  <meta name="description" content="SysCtrl: real-time system monitor and hardware inspector for Linux.">
   <style>
     /*
       RESPONSIVE SCALING APPROACH:
@@ -12,13 +13,13 @@
       the entire layout scales uniformly when the window is resized (minimized/maximized)
       without reflowing into different column counts. The clamp() function provides
       guardrails to prevent text from becoming too small or too large.
-      
+
       Example: font-size: clamp(0.8rem, 1.5vw, 1.2rem)
       - Minimum: 0.8rem (fallback for very small screens)
       - Preferred: 1.5vw (scales with viewport width)
       - Maximum: 1.2rem (cap for very large screens)
     */
-    
+
     * { box-sizing: border-box; margin: 0; padding: 0; }
     :root {
       /* Dark neomorphic base: mid-dark tone (#1e1e26) for proper shadow contrast */
@@ -34,6 +35,7 @@
       --accent-gpu: #f5a623;
       --accent-ram: #a855f7;
       --accent-disk: #34d399;
+      --accent-specs: #60c3a0;
       --bg-success: rgba(52, 211, 153, 0.12);
       --border-success: rgba(52, 211, 153, 0.4);
       --text-success: #34d399;
@@ -45,416 +47,425 @@
       --shadow-inset-dark: inset 3px 3px 6px rgba(0, 0, 0, 0.5);
       --shadow-inset-light: inset -3px -3px 6px rgba(255, 255, 255, 0.03);
     }
-    
-    .app { 
-      display: flex; 
-      height: 100vh; 
-      background: var(--surface-0); 
-      font-size: clamp(0.8rem, 1.3vw, 1rem); 
-      color: var(--text-primary); 
+
+    .app {
+      display: flex;
+      height: 100vh;
+      background: var(--surface-0);
+      font-size: clamp(0.8rem, 1.3vw, 1rem);
+      color: var(--text-primary);
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     }
-    
-    .sidebar { 
-      width: clamp(160px, 18vw, 220px); 
-      border-right: 1px solid var(--border); 
-      display: flex; 
-      flex-direction: column; 
-      background: var(--surface-0); 
-      padding: clamp(10px, 1.5vw, 16px) 0; 
+
+    .sidebar {
+      width: clamp(160px, 18vw, 220px);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      background: var(--surface-0);
+      padding: clamp(10px, 1.5vw, 16px) 0;
       flex-shrink: 0;
       box-shadow: var(--shadow-dark), var(--shadow-light);
     }
-    
-    .sidebar-logo { 
-      padding: 0 clamp(12px, 1.5vw, 16px) clamp(8px, 1.2vw, 12px); 
-      border-bottom: 1px solid var(--border); 
-      margin-bottom: clamp(6px, 1vw, 10px); 
+
+    .sidebar-logo {
+      padding: 0 clamp(12px, 1.5vw, 16px) clamp(8px, 1.2vw, 12px);
+      border-bottom: 1px solid var(--border);
+      margin-bottom: clamp(6px, 1vw, 10px);
     }
-    
-    .sidebar-logo p { 
-      font-size: clamp(1.1rem, 1.8vw, 1.4rem); 
-      font-weight: 700; 
+
+    .sidebar-logo p {
+      font-size: clamp(1.1rem, 1.8vw, 1.4rem);
+      font-weight: 700;
       letter-spacing: -0.5px;
     }
-    
-    .sidebar-logo span { 
-      font-size: clamp(0.7rem, 1vw, 0.85rem); 
-      color: var(--text-muted); 
+
+    .sidebar-logo span {
+      font-size: clamp(0.7rem, 1vw, 0.85rem);
+      color: var(--text-muted);
       margin-top: 2px;
       display: block;
     }
-    
-    .nav-section { 
-      padding: clamp(4px, 0.8vw, 8px) clamp(6px, 1vw, 10px); 
-      margin-top: clamp(4px, 0.8vw, 8px); 
+
+    .nav-section {
+      padding: clamp(4px, 0.8vw, 8px) clamp(6px, 1vw, 10px);
+      margin-top: clamp(4px, 0.8vw, 8px);
     }
-    
-    .nav-section-label { 
-      font-size: clamp(0.65rem, 0.9vw, 0.8rem); 
-      text-transform: uppercase; 
-      letter-spacing: 0.08em; 
-      color: var(--text-muted); 
-      padding: 0 clamp(6px, 1vw, 10px); 
-      margin-bottom: clamp(3px, 0.6vw, 6px); 
+
+    .nav-section-label {
+      font-size: clamp(0.65rem, 0.9vw, 0.8rem);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      padding: 0 clamp(6px, 1vw, 10px);
+      margin-bottom: clamp(3px, 0.6vw, 6px);
       font-weight: 600;
     }
-    
-    .nav-item { 
-      display: flex; 
-      align-items: center; 
-      gap: clamp(6px, 1vw, 10px); 
-      padding: clamp(7px, 1.2vw, 10px); 
-      border-radius: 12px; 
-      cursor: pointer; 
-      color: var(--text-secondary); 
-      transition: all 0.15s ease; 
+
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: clamp(6px, 1vw, 10px);
+      padding: clamp(7px, 1.2vw, 10px);
+      border-radius: 12px;
+      cursor: pointer;
+      color: var(--text-secondary);
+      transition: all 0.15s ease;
       user-select: none;
       box-shadow: var(--shadow-dark), var(--shadow-light);
     }
-    
-    .nav-item:hover { 
-      background: var(--surface-1); 
+
+    .nav-item:hover {
+      background: var(--surface-1);
       color: var(--text-primary);
     }
-    
-    .nav-item:active { 
+
+    .nav-item:active {
       box-shadow: var(--shadow-inset-dark), var(--shadow-inset-light);
     }
-    
-    .nav-item.active { 
-      background: var(--surface-1); 
-      color: var(--text-primary); 
+
+    .nav-item.active {
+      background: var(--surface-1);
+      color: var(--text-primary);
       box-shadow: var(--shadow-inset-dark), var(--shadow-inset-light);
     }
-    
-    .nav-item i { 
-      font-size: clamp(1rem, 1.5vw, 1.2rem); 
-      width: clamp(16px, 2vw, 20px); 
-      text-align: center; 
+
+    .nav-item i {
+      font-size: clamp(1rem, 1.5vw, 1.2rem);
+      width: clamp(16px, 2vw, 20px);
+      text-align: center;
     }
-    
-    .nav-item span { 
-      font-size: clamp(0.8rem, 1.2vw, 0.95rem); 
+
+    .nav-item span {
+      font-size: clamp(0.8rem, 1.2vw, 0.95rem);
       font-weight: 500;
     }
-    
-    .nav-future { 
-      opacity: 0.4; 
-      cursor: default; 
+
+    .nav-future {
+      opacity: 0.4;
+      cursor: default;
     }
-    
-    .main { 
-      flex: 1; 
-      display: flex; 
-      flex-direction: column; 
-      overflow: hidden; 
+
+    .main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
     }
-    
-    .topbar { 
-      padding: clamp(10px, 1.5vw, 14px) clamp(16px, 2vw, 24px); 
-      border-bottom: 1px solid var(--border); 
-      display: flex; 
-      align-items: center; 
-      justify-content: space-between; 
+
+    .topbar {
+      padding: clamp(10px, 1.5vw, 14px) clamp(16px, 2vw, 24px);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
       flex-shrink: 0;
       box-shadow: var(--shadow-dark), var(--shadow-light);
     }
-    
-    .topbar-left p { 
-      font-size: clamp(1rem, 1.6vw, 1.2rem); 
-      font-weight: 600; 
+
+    .topbar-left p {
+      font-size: clamp(1rem, 1.6vw, 1.2rem);
+      font-weight: 600;
       margin-bottom: 2px;
     }
-    
-    .topbar-left span { 
-      font-size: clamp(0.75rem, 1.1vw, 0.9rem); 
-      color: var(--text-muted); 
+
+    .topbar-left span {
+      font-size: clamp(0.75rem, 1.1vw, 0.9rem);
+      color: var(--text-muted);
     }
-    
-    .status-pill { 
-      display: flex; 
-      align-items: center; 
-      gap: clamp(4px, 0.8vw, 8px); 
-      background: var(--bg-success); 
-      border: 1px solid var(--border-success); 
-      border-radius: 20px; 
-      padding: clamp(4px, 0.8vw, 6px) clamp(8px, 1.2vw, 12px); 
-      font-size: clamp(0.75rem, 1vw, 0.9rem); 
+
+    .status-pill {
+      display: flex;
+      align-items: center;
+      gap: clamp(4px, 0.8vw, 8px);
+      background: var(--bg-success);
+      border: 1px solid var(--border-success);
+      border-radius: 20px;
+      padding: clamp(4px, 0.8vw, 6px) clamp(8px, 1.2vw, 12px);
+      font-size: clamp(0.75rem, 1vw, 0.9rem);
       color: var(--text-success);
       box-shadow: var(--shadow-dark), var(--shadow-light);
     }
-    
-    .dot { 
-      width: 6px; 
-      height: 6px; 
-      border-radius: 50%; 
-      background: currentColor; 
+
+    .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
     }
-    
-    .content { 
-      flex: 1; 
-      overflow-y: auto; 
-      padding: clamp(12px, 1.8vw, 18px) clamp(14px, 2vw, 22px); 
-      display: flex; 
-      flex-direction: column; 
-      gap: clamp(8px, 1.5vw, 14px); 
+
+    .content {
+      flex: 1;
+      overflow-y: auto;
+      padding: clamp(12px, 1.8vw, 18px) clamp(14px, 2vw, 22px);
+      display: flex;
+      flex-direction: column;
+      gap: clamp(8px, 1.5vw, 14px);
     }
-    
-    .view { 
-      display: none; 
-      flex-direction: column; 
-      gap: clamp(8px, 1.5vw, 14px); 
+
+    .view {
+      display: none;
+      flex-direction: column;
+      gap: clamp(8px, 1.5vw, 14px);
     }
-    
-    .view.active { 
-      display: flex; 
+
+    .view.active {
+      display: flex;
     }
 
     /* Spec sections with neomorphic dual-shadow */
-    .section { 
-      background: var(--surface-1); 
-      border: 1px solid var(--border); 
-      border-radius: 18px; 
-      padding: clamp(10px, 1.5vw, 16px); 
+    .section {
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: clamp(10px, 1.5vw, 16px);
       box-shadow: var(--shadow-dark), var(--shadow-light);
     }
-    
-    .section-title { 
-      font-size: clamp(0.85rem, 1.3vw, 1rem); 
-      font-weight: 700; 
-      display: flex; 
-      align-items: center; 
-      gap: clamp(4px, 0.8vw, 8px); 
-      margin-bottom: clamp(6px, 1.2vw, 10px); 
+
+    .section-title {
+      font-size: clamp(0.85rem, 1.3vw, 1rem);
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: clamp(4px, 0.8vw, 8px);
+      margin-bottom: clamp(6px, 1.2vw, 10px);
       letter-spacing: -0.3px;
     }
-    
-    .section-title i { 
-      font-size: clamp(0.9rem, 1.4vw, 1.1rem); 
-      color: var(--text-muted); 
+
+    .section-title i {
+      font-size: clamp(0.9rem, 1.4vw, 1.1rem);
+      color: var(--text-muted);
     }
-    
-    .badge { 
-      font-size: clamp(0.65rem, 0.95vw, 0.8rem); 
-      font-weight: 700; 
-      padding: clamp(2px, 0.4vw, 4px) clamp(5px, 0.8vw, 8px); 
-      border-radius: 10px; 
-      background: rgba(74, 158, 255, 0.15); 
-      color: var(--accent); 
+
+    .badge {
+      font-size: clamp(0.65rem, 0.95vw, 0.8rem);
+      font-weight: 700;
+      padding: clamp(2px, 0.4vw, 4px) clamp(5px, 0.8vw, 8px);
+      border-radius: 10px;
+      background: rgba(74, 158, 255, 0.15);
+      color: var(--accent);
       border: 1px solid rgba(74, 158, 255, 0.35);
       box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
     }
-    
-    .badge.integrated { 
-      background: rgba(52, 211, 153, 0.15); 
-      color: var(--text-success); 
-      border-color: var(--border-success); 
+
+    .badge.integrated {
+      background: rgba(52, 211, 153, 0.15);
+      color: var(--text-success);
+      border-color: var(--border-success);
     }
-    
-    .spec-grid { 
-      display: grid; 
-      grid-template-columns: repeat(auto-fill, minmax(clamp(140px, 18vw, 180px), 1fr)); 
-      gap: clamp(6px, 1.2vw, 10px); 
+
+    .spec-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(clamp(140px, 18vw, 180px), 1fr));
+      gap: clamp(6px, 1.2vw, 10px);
     }
-    
-    .spec { 
-      background: var(--surface-0); 
-      border: 1px solid var(--border); 
-      border-radius: 14px; 
-      padding: clamp(8px, 1.2vw, 12px); 
+
+    .spec {
+      background: var(--surface-0);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: clamp(8px, 1.2vw, 12px);
       box-shadow: var(--shadow-dark), var(--shadow-light);
     }
-    
-    .spec .label { 
-      font-size: clamp(0.7rem, 1vw, 0.85rem); 
-      color: var(--text-muted); 
-      margin-bottom: clamp(2px, 0.4vw, 4px); 
+
+    .spec .label {
+      font-size: clamp(0.7rem, 1vw, 0.85rem);
+      color: var(--text-muted);
+      margin-bottom: clamp(2px, 0.4vw, 4px);
       font-weight: 600;
       text-transform: uppercase;
       letter-spacing: 0.05em;
     }
-    
-    .spec .value { 
-      font-size: clamp(0.95rem, 1.5vw, 1.1rem); 
-      font-weight: 600; 
+
+    .spec .value {
+      font-size: clamp(0.95rem, 1.5vw, 1.1rem);
+      font-weight: 600;
       color: var(--text-primary);
     }
-    
-    .spec .value.small { 
-      font-size: clamp(0.8rem, 1.2vw, 0.95rem); 
+
+    .spec .value.small {
+      font-size: clamp(0.8rem, 1.2vw, 0.95rem);
     }
-    
-    .spec .sub { 
-      font-size: clamp(0.7rem, 1vw, 0.85rem); 
-      color: var(--text-secondary); 
-      margin-top: clamp(2px, 0.4vw, 4px); 
+
+    .spec .sub {
+      font-size: clamp(0.7rem, 1vw, 0.85rem);
+      color: var(--text-secondary);
+      margin-top: clamp(2px, 0.4vw, 4px);
     }
-    
+
     /* Inset progress bar track with neomorphic inset shadows */
-    .bar-track { 
-      height: clamp(3px, 0.5vw, 5px); 
-      background: var(--surface-2); 
-      border-radius: 3px; 
-      margin-top: clamp(5px, 1vw, 8px); 
+    .bar-track {
+      height: clamp(3px, 0.5vw, 5px);
+      background: var(--surface-2);
+      border-radius: 3px;
+      margin-top: clamp(5px, 1vw, 8px);
       overflow: hidden;
       box-shadow: var(--shadow-inset-dark), var(--shadow-inset-light);
     }
-    
+
     /* Raised fill bar with subtle glow */
-    .bar-fill { 
-      height: clamp(3px, 0.5vw, 5px); 
-      border-radius: 3px; 
-      transition: width 0.4s ease; 
+    .bar-fill {
+      height: clamp(3px, 0.5vw, 5px);
+      border-radius: 3px;
+      transition: width 0.4s ease;
       box-shadow: 0 0 8px currentColor;
     }
-    
-    .gpu-card { 
-      border: 1px solid var(--border); 
-      border-radius: 14px; 
-      padding: clamp(10px, 1.5vw, 14px); 
-      margin-top: clamp(6px, 1.2vw, 10px); 
+
+    .gpu-card {
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: clamp(10px, 1.5vw, 14px);
+      margin-top: clamp(6px, 1.2vw, 10px);
       background: var(--surface-0);
       box-shadow: var(--shadow-dark), var(--shadow-light);
     }
-    
-    .gpu-card:first-of-type { 
-      margin-top: 0; 
+
+    .gpu-card:first-of-type {
+      margin-top: 0;
     }
-    
-    .gpu-head { 
-      display: flex; 
-      align-items: center; 
-      gap: clamp(6px, 1vw, 10px); 
-      margin-bottom: clamp(6px, 1.2vw, 10px); 
+
+    .gpu-head {
+      display: flex;
+      align-items: center;
+      gap: clamp(6px, 1vw, 10px);
+      margin-bottom: clamp(6px, 1.2vw, 10px);
     }
-    
-    .gpu-head .name { 
-      font-size: clamp(0.9rem, 1.3vw, 1.05rem); 
-      font-weight: 600; 
+
+    .gpu-head .name {
+      font-size: clamp(0.9rem, 1.3vw, 1.05rem);
+      font-weight: 600;
     }
 
     /* Graphs view */
-    .graph-toolbar { 
-      display: flex; 
-      gap: clamp(6px, 1vw, 10px); 
-      flex-wrap: wrap; 
+    .graph-toolbar {
+      display: flex;
+      gap: clamp(6px, 1vw, 10px);
+      flex-wrap: wrap;
       align-items: center;
       padding: clamp(8px, 1.2vw, 12px);
       background: var(--surface-1);
       border-radius: 14px;
       box-shadow: var(--shadow-dark), var(--shadow-light);
     }
-    
-    .graph-tab { 
-      padding: clamp(5px, 0.8vw, 8px) clamp(10px, 1.5vw, 14px); 
-      border-radius: 10px; 
-      cursor: pointer; 
-      background: var(--surface-0); 
-      border: 1px solid var(--border); 
+
+    .graph-tab {
+      padding: clamp(5px, 0.8vw, 8px) clamp(10px, 1.5vw, 14px);
+      border-radius: 10px;
+      cursor: pointer;
+      background: var(--surface-0);
+      border: 1px solid var(--border);
       color: var(--text-secondary);
       font-size: clamp(0.8rem, 1.1vw, 0.95rem);
       font-weight: 500;
       transition: all 0.15s ease;
       box-shadow: var(--shadow-dark), var(--shadow-light);
     }
-    
+
     .graph-tab:hover {
       color: var(--text-primary);
     }
-    
+
     .graph-tab:active {
       box-shadow: var(--shadow-inset-dark), var(--shadow-inset-light);
     }
-    
-    .graph-tab.active { 
-      background: var(--surface-2); 
-      color: var(--text-primary); 
+
+    .graph-tab.active {
+      background: var(--surface-2);
+      color: var(--text-primary);
       border-color: var(--accent);
       box-shadow: var(--shadow-inset-dark), var(--shadow-inset-light);
     }
-    
-    .graph-panel { 
-      background: var(--surface-1); 
-      border: 1px solid var(--border); 
-      border-radius: 18px; 
+
+    .graph-panel {
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: 18px;
       padding: clamp(12px, 1.8vw, 16px);
       box-shadow: var(--shadow-dark), var(--shadow-light);
     }
-    
-    .graph-title { 
-      font-size: clamp(0.9rem, 1.4vw, 1.1rem); 
-      font-weight: 700; 
-      margin-bottom: clamp(8px, 1.2vw, 12px); 
-      display: flex; 
-      align-items: center; 
-      gap: clamp(6px, 1vw, 10px); 
+
+    .graph-title {
+      font-size: clamp(0.9rem, 1.4vw, 1.1rem);
+      font-weight: 700;
+      margin-bottom: clamp(8px, 1.2vw, 12px);
+      display: flex;
+      align-items: center;
+      gap: clamp(6px, 1vw, 10px);
     }
-    
-    .chart-area { 
-      width: 100%; 
-      height: clamp(180px, 30vh, 280px); 
-      position: relative; 
-      border-radius: 10px; 
-      overflow: hidden; 
+
+    .chart-area {
+      width: 100%;
+      height: clamp(180px, 30vh, 280px);
+      position: relative;
+      border-radius: 10px;
+      overflow: hidden;
       background: var(--surface-0);
       box-shadow: var(--shadow-inset-dark), var(--shadow-inset-light);
     }
-    
-    .chart-legend { 
-      display: flex; 
-      gap: clamp(10px, 1.5vw, 16px); 
-      margin-top: clamp(8px, 1.2vw, 12px); 
-      flex-wrap: wrap; 
+
+    .chart-legend {
+      display: flex;
+      gap: clamp(10px, 1.5vw, 16px);
+      margin-top: clamp(8px, 1.2vw, 12px);
+      flex-wrap: wrap;
     }
-    
-    .chart-legend-item { 
-      display: flex; 
-      align-items: center; 
-      gap: clamp(4px, 0.8vw, 6px); 
-      font-size: clamp(0.75rem, 1vw, 0.9rem); 
-      color: var(--text-secondary); 
+
+    .chart-legend-item {
+      display: flex;
+      align-items: center;
+      gap: clamp(4px, 0.8vw, 6px);
+      font-size: clamp(0.75rem, 1vw, 0.9rem);
+      color: var(--text-secondary);
     }
-    
-    .chart-legend-dot { 
-      width: 8px; 
-      height: 8px; 
-      border-radius: 50%; 
-      flex-shrink: 0; 
+
+    .chart-legend-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
     }
-    
-    .sub-select { 
-      background: var(--surface-0); 
-      color: var(--text-primary); 
-      border: 1px solid var(--border); 
-      border-radius: 8px; 
-      padding: clamp(4px, 0.8vw, 6px) clamp(6px, 1vw, 10px); 
+
+    .sub-select {
+      background: var(--surface-0);
+      color: var(--text-primary);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: clamp(4px, 0.8vw, 6px) clamp(6px, 1vw, 10px);
       font-size: clamp(0.8rem, 1.1vw, 0.95rem);
       box-shadow: var(--shadow-dark), var(--shadow-light);
       cursor: pointer;
     }
-    
-    .empty { 
-      color: var(--text-muted); 
-      font-size: clamp(0.8rem, 1.2vw, 0.95rem); 
-      padding: clamp(12px, 1.5vw, 16px); 
-      text-align: center; 
+
+    .empty {
+      color: var(--text-muted);
+      font-size: clamp(0.8rem, 1.2vw, 0.95rem);
+      padding: clamp(12px, 1.5vw, 16px);
+      text-align: center;
     }
-    
+
+    /* Specs loading state */
+    .specs-loading {
+      color: var(--text-muted);
+      font-size: clamp(0.85rem, 1.2vw, 1rem);
+      padding: clamp(16px, 2vw, 24px);
+      text-align: center;
+      font-style: italic;
+    }
+
     /* Scrollbar styling for dark theme */
     ::-webkit-scrollbar {
       width: 8px;
     }
-    
+
     ::-webkit-scrollbar-track {
       background: var(--surface-0);
     }
-    
+
     ::-webkit-scrollbar-thumb {
       background: var(--border);
       border-radius: 4px;
     }
-    
+
     ::-webkit-scrollbar-thumb:hover {
       background: var(--border-strong);
     }
@@ -470,8 +481,9 @@
       <nav>
         <div class="nav-section">
           <div class="nav-section-label">Views</div>
-          <div class="nav-item active" data-view="overview"><i>📋</i><span>Overview</span></div>
-          <div class="nav-item" data-view="graphs"><i>📈</i><span>Graphs</span></div>
+          <div class="nav-item active" id="nav-specs" data-view="specs"><i>🖥️</i><span>Specifications</span></div>
+          <div class="nav-item" id="nav-overview" data-view="overview"><i>📋</i><span>Overview</span></div>
+          <div class="nav-item" id="nav-graphs" data-view="graphs"><i>📈</i><span>Graphs</span></div>
         </div>
         <div class="nav-section">
           <div class="nav-section-label">Control</div>
@@ -489,8 +501,8 @@
     <main class="main">
       <header class="topbar">
         <div class="topbar-left">
-          <p id="view-title">System Overview</p>
-          <span id="view-sub">Real-time hardware specifications</span>
+          <p id="view-title">Specifications</p>
+          <span id="view-sub">Static hardware information</span>
         </div>
         <div class="status-pill" id="status-pill">
           <span class="dot" id="status-dot"></span>
@@ -499,8 +511,50 @@
       </header>
 
       <div class="content">
+
+        <!-- ============ SPECIFICATIONS VIEW (default) ============ -->
+        <div class="view active" id="view-specs">
+          <div id="specs-loading" class="specs-loading">Loading hardware information…</div>
+
+          <!-- Host -->
+          <div class="section" id="specs-host-section" style="display:none">
+            <div class="section-title"><i>💻</i> System</div>
+            <div class="spec-grid" id="specs-host-grid"></div>
+          </div>
+
+          <!-- Board / Motherboard -->
+          <div class="section" id="specs-board-section" style="display:none">
+            <div class="section-title"><i>🔧</i> Motherboard</div>
+            <div class="spec-grid" id="specs-board-grid"></div>
+          </div>
+
+          <!-- CPU -->
+          <div class="section" id="specs-cpu-section" style="display:none">
+            <div class="section-title"><i>🧠</i> Processor</div>
+            <div class="spec-grid" id="specs-cpu-grid"></div>
+          </div>
+
+          <!-- GPU(s) -->
+          <div class="section" id="specs-gpu-section" style="display:none">
+            <div class="section-title"><i>🎮</i> Graphics</div>
+            <div id="specs-gpu-container"></div>
+          </div>
+
+          <!-- RAM -->
+          <div class="section" id="specs-ram-section" style="display:none">
+            <div class="section-title"><i>💾</i> Memory (RAM)</div>
+            <div class="spec-grid" id="specs-ram-grid"></div>
+          </div>
+
+          <!-- Storage -->
+          <div class="section" id="specs-disk-section" style="display:none">
+            <div class="section-title"><i>🗄️</i> Storage</div>
+            <div id="specs-disk-container"></div>
+          </div>
+        </div>
+
         <!-- ============ OVERVIEW VIEW ============ -->
-        <div class="view active" id="view-overview">
+        <div class="view" id="view-overview">
 
           <!-- Device identity -->
           <div class="section">
@@ -696,9 +750,10 @@
     }
 
     // ---------------------------------------------------------------------
-    // DOM
+    // DOM element references
     // ---------------------------------------------------------------------
     var els = {
+      // Overview
       cpuUsageVal: document.getElementById('cpu-usage-val'),
       cpuUsageBar: document.getElementById('cpu-usage-bar'),
       cpuClockVal: document.getElementById('cpu-clock-val'),
@@ -718,9 +773,173 @@
       hostOsSub: document.getElementById('host-os-sub'),
       hostKernelVal: document.getElementById('host-kernel-val'),
       hostArchVal: document.getElementById('host-arch-val'),
+      // Status
       statusDot: document.getElementById('status-dot'),
       statusText: document.getElementById('status-text'),
     };
+
+    // ---------------------------------------------------------------------
+    // Specs view helpers
+    // ---------------------------------------------------------------------
+    function specCard(label, value, subText) {
+      var d = document.createElement('div');
+      d.className = 'spec';
+      var l = document.createElement('div'); l.className = 'label'; l.textContent = label;
+      var v = document.createElement('div'); v.className = 'value small'; v.textContent = value || '—';
+      d.appendChild(l); d.appendChild(v);
+      if (subText) {
+        var s = document.createElement('div'); s.className = 'sub'; s.textContent = subText;
+        d.appendChild(s);
+      }
+      return d;
+    }
+
+    function showSection(id) {
+      var el = document.getElementById(id);
+      if (el) el.style.display = '';
+    }
+
+    function applySystemSpecs(sp) {
+      var loading = document.getElementById('specs-loading');
+      if (loading) loading.style.display = 'none';
+
+      // Host
+      if (sp.host) {
+        var h = sp.host;
+        var hg = document.getElementById('specs-host-grid');
+        hg.innerHTML = '';
+        hg.appendChild(specCard('Hostname', h.hostname));
+        hg.appendChild(specCard('Operating System', h.distro, h.distro_version || null));
+        hg.appendChild(specCard('Kernel', h.kernel));
+        hg.appendChild(specCard('Architecture', h.arch));
+        showSection('specs-host-section');
+      }
+
+      // Board
+      if (sp.board) {
+        var b = sp.board;
+        var bg = document.getElementById('specs-board-grid');
+        bg.innerHTML = '';
+        if (b.vendor) bg.appendChild(specCard('Vendor', b.vendor));
+        if (b.model) bg.appendChild(specCard('Model', b.model));
+        if (b.bios_version) bg.appendChild(specCard('BIOS Version', b.bios_version, b.bios_date || null));
+        if (bg.children.length > 0) showSection('specs-board-section');
+      }
+
+      // CPU
+      if (sp.cpu) {
+        var c = sp.cpu;
+        var cg = document.getElementById('specs-cpu-grid');
+        cg.innerHTML = '';
+        if (c.model_name) cg.appendChild(specCard('Model', c.model_name));
+        var coreStr = null;
+        if (c.physical_cores != null && c.logical_threads != null) {
+          coreStr = c.physical_cores + 'P / ' + c.logical_threads + 'T';
+        } else if (c.logical_threads != null) {
+          coreStr = c.logical_threads + ' threads';
+        }
+        if (coreStr) cg.appendChild(specCard('Cores / Threads', coreStr));
+        var baseClk = c.base_clock_mhz != null ? (c.base_clock_mhz / 1000).toFixed(2) + ' GHz' : null;
+        var maxClk = c.max_clock_mhz != null ? (c.max_clock_mhz / 1000).toFixed(2) + ' GHz' : null;
+        if (baseClk || maxClk) {
+          cg.appendChild(specCard('Base Clock', baseClk || '—'));
+          cg.appendChild(specCard('Max Clock', maxClk || '—'));
+        }
+        if (c.cache_l3_mb != null) {
+          cg.appendChild(specCard('L3 Cache', c.cache_l3_mb.toFixed(1) + ' MB'));
+        }
+        if (cg.children.length > 0) showSection('specs-cpu-section');
+      }
+
+      // GPUs
+      if (sp.gpus && sp.gpus.length > 0) {
+        var gc = document.getElementById('specs-gpu-container');
+        gc.innerHTML = '';
+        sp.gpus.forEach(function (g) {
+          var card = document.createElement('div');
+          card.className = 'gpu-card';
+
+          var head = document.createElement('div');
+          head.className = 'gpu-head';
+          var name = document.createElement('span');
+          name.className = 'name';
+          name.textContent = g.name || 'GPU';
+          head.appendChild(name);
+          var badge = document.createElement('span');
+          badge.className = 'badge' + (g.is_integrated ? ' integrated' : '');
+          badge.textContent = g.is_integrated ? 'Integrated' : 'Discrete';
+          head.appendChild(badge);
+          card.appendChild(head);
+
+          var grid = document.createElement('div');
+          grid.className = 'spec-grid';
+          if (g.vram_total_mb != null) {
+            var vramStr = (g.vram_total_mb / 1024).toFixed(1) + ' GB';
+            if (g.vram_type) vramStr += ' ' + g.vram_type;
+            grid.appendChild(specCard('VRAM', vramStr));
+          }
+          if (g.max_clock_mhz != null) {
+            grid.appendChild(specCard('Max Clock', (g.max_clock_mhz / 1000).toFixed(2) + ' GHz'));
+          }
+          if (g.driver_version) {
+            grid.appendChild(specCard('Driver Version', g.driver_version));
+          }
+          if (grid.children.length > 0) card.appendChild(grid);
+          gc.appendChild(card);
+        });
+        showSection('specs-gpu-section');
+      }
+
+      // RAM
+      if (sp.ram) {
+        var r = sp.ram;
+        var rg = document.getElementById('specs-ram-grid');
+        rg.innerHTML = '';
+        if (r.total_mb != null) {
+          rg.appendChild(specCard('Total', (r.total_mb / 1024).toFixed(1) + ' GB'));
+        }
+        if (r.type) rg.appendChild(specCard('Type', r.type));
+        if (r.speed_mhz != null) rg.appendChild(specCard('Speed', r.speed_mhz + ' MHz'));
+        if (r.slots_used != null && r.slots_total != null) {
+          rg.appendChild(specCard('Slots', r.slots_used + ' / ' + r.slots_total + ' used'));
+        }
+        if (rg.children.length > 0) showSection('specs-ram-section');
+      }
+
+      // Disks
+      if (sp.disks && sp.disks.length > 0) {
+        var dc = document.getElementById('specs-disk-container');
+        dc.innerHTML = '';
+        sp.disks.forEach(function (d) {
+          var card = document.createElement('div');
+          card.className = 'gpu-card'; // reuse same card style
+          var head = document.createElement('div');
+          head.className = 'gpu-head';
+          var dname = document.createElement('span');
+          dname.className = 'name';
+          dname.textContent = d.device || 'Disk';
+          head.appendChild(dname);
+          if (d.disk_type) {
+            var tb = document.createElement('span');
+            tb.className = 'badge';
+            tb.textContent = d.disk_type;
+            head.appendChild(tb);
+          }
+          card.appendChild(head);
+
+          var grid = document.createElement('div');
+          grid.className = 'spec-grid';
+          if (d.model) grid.appendChild(specCard('Model', d.model));
+          if (d.mount) grid.appendChild(specCard('Mount', d.mount));
+          if (d.total_bytes) {
+            grid.appendChild(specCard('Capacity', gb(d.total_bytes).toFixed(1) + ' GB'));
+          }
+          if (grid.children.length > 0) card.appendChild(grid);
+          dc.appendChild(card);
+        });
+        showSection('specs-disk-section');
+      }
+    }
 
     // ---------------------------------------------------------------------
     // Overview rendering
@@ -957,18 +1176,30 @@
     // ---------------------------------------------------------------------
     // Navigation
     // ---------------------------------------------------------------------
+    var VIEW_META = {
+      specs:    { title: 'Specifications',      sub: 'Static hardware information' },
+      overview: { title: 'System Overview',     sub: 'Real-time hardware metrics'  },
+      graphs:   { title: 'Graphs',              sub: 'Historical trends'           },
+    };
+
     function setView(v) {
       document.querySelectorAll('.nav-item[data-view]').forEach(function (n) {
         n.classList.toggle('active', n.getAttribute('data-view') === v);
       });
+      document.getElementById('view-specs').classList.toggle('active', v === 'specs');
       document.getElementById('view-overview').classList.toggle('active', v === 'overview');
       document.getElementById('view-graphs').classList.toggle('active', v === 'graphs');
-      setText(document.getElementById('view-title'), v === 'overview' ? 'System Overview' : 'Graphs');
-      setText(document.getElementById('view-sub'), v === 'overview' ? 'Real-time hardware specifications' : 'Historical trends');
+      var meta = VIEW_META[v] || VIEW_META.specs;
+      setText(document.getElementById('view-title'), meta.title);
+      setText(document.getElementById('view-sub'), meta.sub);
       if (v === 'graphs') renderGraph();
     }
+
     document.querySelectorAll('.nav-item[data-view]').forEach(function (n) {
-      n.addEventListener('click', function () { setView(n.getAttribute('data-view')); });
+      n.addEventListener('click', function () {
+        if (n.classList.contains('nav-future')) return;
+        setView(n.getAttribute('data-view'));
+      });
     });
     document.querySelectorAll('.graph-tab[data-graph]').forEach(function (t) {
       t.addEventListener('click', function () {
@@ -1001,7 +1232,7 @@
     }
 
     // ---------------------------------------------------------------------
-    // Boot
+    // Boot — host info (Overview page)
     // ---------------------------------------------------------------------
     function applyHostInfo(info) {
       if (!info) return;
@@ -1012,8 +1243,25 @@
       setText(els.hostArchVal, info.arch || '—');
     }
 
+    // ---------------------------------------------------------------------
+    // Boot sequence
+    // ---------------------------------------------------------------------
     function boot(tauri) {
       var invoke = tauri.core.invoke;
+
+      // 1. Fetch static system specs for the Specifications page (once on boot).
+      (async function () {
+        try {
+          var sp = await invoke('get_system_specs');
+          applySystemSpecs(sp);
+        } catch (err) {
+          console.error('[SysCtrl] get_system_specs failed:', err);
+          var loading = document.getElementById('specs-loading');
+          if (loading) loading.textContent = 'Hardware information unavailable.';
+        }
+      })();
+
+      // 2. Fetch an initial live snapshot for the Overview page.
       (async function () {
         try {
           var snap = await invoke('get_snapshot');
@@ -1024,6 +1272,8 @@
           setConnected(false);
         }
       })();
+
+      // 3. Fetch host info for the Overview device card.
       (async function () {
         try {
           var info = await invoke('get_host_info');
@@ -1032,6 +1282,8 @@
           console.error('[SysCtrl] get_host_info failed:', err);
         }
       })();
+
+      // 4. Subscribe to the 1 Hz push loop for live data.
       (async function () {
         try {
           await tauri.event.listen('sysctrl://snapshot', function (event) {

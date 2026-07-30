@@ -1,9 +1,10 @@
 // IPC command handlers for the Tauri frontend.
 //
 // Commands exposed:
-//   • `get_snapshot`  — on-demand poll of CPU / GPU / fan state.
-//   • `get_host_info` — static identity of the current device (hostname, distro, kernel).
-//   • `set_fan_speed` — delegate a fan duty-cycle write to the helper binary.
+//   • `get_snapshot`      — on-demand poll of CPU / GPU / fan state.
+//   • `get_host_info`     — static identity of the current device (hostname, distro, kernel).
+//   • `get_system_specs`  — static hardware specifications, fetched once on boot.
+//   • `set_fan_speed`     — delegate a fan duty-cycle write to the helper binary.
 //
 // A background polling loop (`start_polling_loop`) continuously pushes
 // `SystemSnapshot` events to the frontend at 1 Hz, so the UI can simply
@@ -11,6 +12,7 @@
 
 use crate::host;
 use crate::sensors::{self, CpuReading, SystemSnapshot};
+use crate::specs;
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
@@ -99,6 +101,16 @@ pub async fn get_snapshot(state: tauri::State<'_, AppState>) -> Result<SystemSna
 #[tauri::command]
 pub async fn get_host_info() -> host::HostInfo {
     host::read_host_info()
+}
+
+/// Return static hardware specifications to the frontend.
+///
+/// This is fetched ONCE on app boot — not polled.  Every field degrades
+/// gracefully to null/None if the relevant sysfs file or tool is unavailable.
+/// Does NOT touch get_snapshot, the polling loop, or any snapshot struct.
+#[tauri::command]
+pub async fn get_system_specs() -> specs::SystemSpecs {
+    specs::read_system_specs()
 }
 
 /// Set a fan's duty cycle (0-100 %) via the privileged helper binary.
