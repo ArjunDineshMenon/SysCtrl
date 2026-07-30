@@ -311,6 +311,79 @@
       box-shadow: 0 0 8px currentColor;
     }
 
+    /* ── Circular gauge ring ─────────────────────────────────────────── */
+    /* Row that holds the 5 rings side-by-side with wrapping */
+    .gauge-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: clamp(10px, 2vw, 20px);
+      justify-content: flex-start;
+    }
+
+    /* Each gauge cell: the ring SVG + centered text stacked */
+    .gauge-cell {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      flex: 0 0 auto;
+    }
+
+    /* SVG ring wrapper — sized so it scales proportionally */
+    .gauge-ring {
+      width: clamp(88px, 11vw, 120px);
+      height: clamp(88px, 11vw, 120px);
+      transform: rotate(-90deg); /* start fill from top */
+      display: block;
+    }
+
+    .gauge-track {
+      fill: none;
+      stroke: var(--surface-2);
+      stroke-width: 8;
+    }
+
+    .gauge-fill {
+      fill: none;
+      stroke-width: 8;
+      stroke-linecap: round;
+      /* circumference = 2 * PI * 42 ≈ 263.9 — round to 264 */
+      stroke-dasharray: 264;
+      stroke-dashoffset: 264; /* full offset = empty ring */
+      transition: stroke-dashoffset 0.4s ease;
+    }
+
+    /* Text block centered under the ring */
+    .gauge-center {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      line-height: 1.2;
+    }
+
+    .gauge-value {
+      font-size: clamp(1rem, 1.8vw, 1.25rem);
+      font-weight: 700;
+      color: var(--text-primary);
+      letter-spacing: -0.5px;
+    }
+
+    .gauge-label {
+      font-size: clamp(0.65rem, 0.9vw, 0.8rem);
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      font-weight: 600;
+      margin-top: 1px;
+    }
+
+    /* Extra info line below the label (clock speed, core count, etc.) */
+    .gauge-sub {
+      font-size: clamp(0.65rem, 0.85vw, 0.78rem);
+      color: var(--text-secondary);
+      margin-top: 1px;
+    }
+
     .gpu-card {
       border: 1px solid var(--border);
       border-radius: 14px;
@@ -583,21 +656,41 @@
           <!-- CPU -->
           <div class="section">
             <div class="section-title"><i>🧠</i> CPU</div>
-            <div class="spec-grid">
-              <div class="spec">
-                <div class="label">Usage</div>
-                <div class="value" id="cpu-usage-val">—</div>
-                <div class="bar-track"><div class="bar-fill" id="cpu-usage-bar" style="width:0%;background:var(--accent)"></div></div>
+            <div class="gauge-row">
+              <!-- CPU Usage ring -->
+              <div class="gauge-cell">
+                <svg class="gauge-ring" viewBox="0 0 100 100">
+                  <circle class="gauge-track" cx="50" cy="50" r="42"/>
+                  <circle class="gauge-fill" id="cpu-usage-ring" cx="50" cy="50" r="42" stroke="var(--accent)"/>
+                </svg>
+                <div class="gauge-center">
+                  <span class="gauge-value" id="cpu-usage-val">—</span>
+                  <span class="gauge-label">CPU Usage</span>
+                </div>
               </div>
-              <div class="spec">
-                <div class="label">Clock Speed</div>
-                <div class="value" id="cpu-clock-val">—</div>
-                <div class="sub" id="cpu-cores-sub">—</div>
+              <!-- CPU Temperature ring -->
+              <div class="gauge-cell">
+                <svg class="gauge-ring" viewBox="0 0 100 100">
+                  <circle class="gauge-track" cx="50" cy="50" r="42"/>
+                  <circle class="gauge-fill" id="cpu-temp-ring" cx="50" cy="50" r="42" stroke="var(--accent)"/>
+                </svg>
+                <div class="gauge-center">
+                  <span class="gauge-value" id="cpu-temp-val">—</span>
+                  <span class="gauge-label">CPU Temp</span>
+                </div>
               </div>
-              <div class="spec">
-                <div class="label">Temperature</div>
-                <div class="value" id="cpu-temp-val">—</div>
-                <div class="bar-track"><div class="bar-fill" id="cpu-temp-bar" style="width:0%;background:var(--accent)"></div></div>
+              <!-- Clock + cores as a plain info cell (no ring — not a %) -->
+              <div class="gauge-cell" style="justify-content:center">
+                <div class="gauge-center" style="align-items:flex-start;gap:8px;padding-top:8px">
+                  <div>
+                    <div class="gauge-label">Clock Speed</div>
+                    <div class="gauge-value" id="cpu-clock-val">—</div>
+                  </div>
+                  <div>
+                    <div class="gauge-label">Cores</div>
+                    <div class="gauge-value" style="font-size:clamp(0.85rem,1.4vw,1.05rem)" id="cpu-cores-sub">—</div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -611,17 +704,31 @@
           <!-- RAM -->
           <div class="section">
             <div class="section-title"><i>💾</i> Memory (RAM)</div>
-            <div class="spec-grid">
-              <div class="spec">
-                <div class="label">Usage</div>
-                <div class="value" id="ram-used-val">—</div>
-                <div class="bar-track"><div class="bar-fill" id="ram-used-bar" style="width:0%;background:var(--accent-ram)"></div></div>
-                <div class="sub" id="ram-pct-sub">—</div>
+            <div class="gauge-row">
+              <!-- RAM Usage ring -->
+              <div class="gauge-cell">
+                <svg class="gauge-ring" viewBox="0 0 100 100">
+                  <circle class="gauge-track" cx="50" cy="50" r="42"/>
+                  <circle class="gauge-fill" id="ram-used-ring" cx="50" cy="50" r="42" stroke="var(--accent-ram)"/>
+                </svg>
+                <div class="gauge-center">
+                  <span class="gauge-value" id="ram-used-val">—</span>
+                  <span class="gauge-label">RAM Usage</span>
+                  <span class="gauge-sub" id="ram-pct-sub">—</span>
+                </div>
               </div>
-              <div class="spec">
-                <div class="label">Model</div>
-                <div class="value small" id="ram-model-val">—</div>
-                <div class="sub" id="ram-speed-sub">—</div>
+              <!-- RAM info cell -->
+              <div class="gauge-cell" style="justify-content:center">
+                <div class="gauge-center" style="align-items:flex-start;gap:8px;padding-top:8px">
+                  <div>
+                    <div class="gauge-label">Type</div>
+                    <div class="gauge-value" style="font-size:clamp(0.85rem,1.4vw,1.05rem)" id="ram-model-val">—</div>
+                  </div>
+                  <div>
+                    <div class="gauge-label">Speed</div>
+                    <div class="gauge-value" style="font-size:clamp(0.85rem,1.4vw,1.05rem)" id="ram-speed-sub">—</div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -754,29 +861,38 @@
     // ---------------------------------------------------------------------
     var els = {
       // Overview
-      cpuUsageVal: document.getElementById('cpu-usage-val'),
-      cpuUsageBar: document.getElementById('cpu-usage-bar'),
-      cpuClockVal: document.getElementById('cpu-clock-val'),
-      cpuCoresSub: document.getElementById('cpu-cores-sub'),
-      cpuTempVal: document.getElementById('cpu-temp-val'),
-      cpuTempBar: document.getElementById('cpu-temp-bar'),
+      cpuUsageVal:  document.getElementById('cpu-usage-val'),
+      cpuUsageRing: document.getElementById('cpu-usage-ring'),
+      cpuClockVal:  document.getElementById('cpu-clock-val'),
+      cpuCoresSub:  document.getElementById('cpu-cores-sub'),
+      cpuTempVal:   document.getElementById('cpu-temp-val'),
+      cpuTempRing:  document.getElementById('cpu-temp-ring'),
       gpuContainer: document.getElementById('gpu-container'),
-      ramUsedVal: document.getElementById('ram-used-val'),
-      ramUsedBar: document.getElementById('ram-used-bar'),
-      ramPctSub: document.getElementById('ram-pct-sub'),
-      ramModelVal: document.getElementById('ram-model-val'),
-      ramSpeedSub: document.getElementById('ram-speed-sub'),
+      ramUsedVal:   document.getElementById('ram-used-val'),
+      ramUsedRing:  document.getElementById('ram-used-ring'),
+      ramPctSub:    document.getElementById('ram-pct-sub'),
+      ramModelVal:  document.getElementById('ram-model-val'),
+      ramSpeedSub:  document.getElementById('ram-speed-sub'),
       fanContainer: document.getElementById('fan-container'),
       diskContainer: document.getElementById('disk-container'),
-      hostNameVal: document.getElementById('host-name-val'),
-      hostOsVal: document.getElementById('host-os-val'),
-      hostOsSub: document.getElementById('host-os-sub'),
+      hostNameVal:  document.getElementById('host-name-val'),
+      hostOsVal:    document.getElementById('host-os-val'),
+      hostOsSub:    document.getElementById('host-os-sub'),
       hostKernelVal: document.getElementById('host-kernel-val'),
-      hostArchVal: document.getElementById('host-arch-val'),
+      hostArchVal:  document.getElementById('host-arch-val'),
       // Status
-      statusDot: document.getElementById('status-dot'),
+      statusDot:  document.getElementById('status-dot'),
       statusText: document.getElementById('status-text'),
     };
+
+    // ── Ring gauge helper ───────────────────────────────────────────────
+    // circumference = 2 * PI * r = 2 * 3.14159 * 42 ≈ 264
+    var CIRCUMFERENCE = 264;
+    function setRingProgress(ringEl, pct, max) {
+      if (!ringEl) return;
+      var clamped = Math.max(0, Math.min(100, (pct / (max || 100)) * 100));
+      ringEl.style.strokeDashoffset = CIRCUMFERENCE * (1 - clamped / 100);
+    }
 
     // ---------------------------------------------------------------------
     // Specs view helpers
@@ -954,14 +1070,14 @@
       // CPU
       var cpuPct = cpu.usage_percent != null ? cpu.usage_percent : 0;
       setText(els.cpuUsageVal, fmt(cpuPct, 0, '%'));
-      setStyle(els.cpuUsageBar, 'width', cpuPct.toFixed(1) + '%');
+      setRingProgress(els.cpuUsageRing, cpuPct, 100);
       setText(els.cpuClockVal, cpu.freq_mhz != null ? (cpu.freq_mhz / 1000).toFixed(2) + ' GHz' : '—');
       var coreParts = [];
       if (cpu.core_count != null && cpu.core_count > 0) coreParts.push(cpu.core_count + ' cores');
       setText(els.cpuCoresSub, coreParts.length ? coreParts.join(' · ') : '—');
       var t = cpu.temp_celsius;
       setText(els.cpuTempVal, t != null ? fmt(t, 0, '°C') : '—');
-      setStyle(els.cpuTempBar, 'width', t != null ? Math.min(t, 100).toFixed(1) + '%' : '0%');
+      setRingProgress(els.cpuTempRing, t != null ? t : 0, 100);
       if (els.cpuTempVal) {
         els.cpuTempVal.style.color = t >= 85 ? 'var(--text-danger)' : t >= 70 ? 'var(--text-warning)' : '';
       }
@@ -991,18 +1107,88 @@
           }
           card.appendChild(head);
 
-          var grid = document.createElement('div');
-          grid.className = 'spec-grid';
-          grid.appendChild(spec('Usage', g.usage_percent != null ? fmt(g.usage_percent, 0, '%') : '—',
-            null, g.usage_percent != null ? pctBar(g.usage_percent, 'var(--accent-gpu)') : ''));
-          grid.appendChild(spec('Clock', g.clock_mhz != null ? (g.clock_mhz / 1000).toFixed(2) + ' GHz' : '—'));
-          grid.appendChild(spec('Temperature', g.temp_celsius != null ? fmt(g.temp_celsius, 0, '°C') : '—',
-            g.temp_celsius != null && g.temp_celsius >= 85 ? 'var(--text-danger)' : ''));
+          // GPU rings — Usage and Temperature as circular gauges
+          var gaugeRow = document.createElement('div');
+          gaugeRow.className = 'gauge-row';
+
+          // Usage ring
+          var usageCell = document.createElement('div');
+          usageCell.className = 'gauge-cell';
+          var usageSvgNS = 'http://www.w3.org/2000/svg';
+          var usageSvg = document.createElementNS(usageSvgNS, 'svg');
+          usageSvg.setAttribute('class', 'gauge-ring');
+          usageSvg.setAttribute('viewBox', '0 0 100 100');
+          var usageTrack = document.createElementNS(usageSvgNS, 'circle');
+          usageTrack.setAttribute('class', 'gauge-track');
+          usageTrack.setAttribute('cx', '50'); usageTrack.setAttribute('cy', '50'); usageTrack.setAttribute('r', '42');
+          var usageFill = document.createElementNS(usageSvgNS, 'circle');
+          usageFill.setAttribute('class', 'gauge-fill');
+          usageFill.setAttribute('cx', '50'); usageFill.setAttribute('cy', '50'); usageFill.setAttribute('r', '42');
+          usageFill.setAttribute('stroke', 'var(--accent-gpu)');
+          usageSvg.appendChild(usageTrack); usageSvg.appendChild(usageFill);
+          setRingProgress(usageFill, g.usage_percent != null ? g.usage_percent : 0, 100);
+          var usageCenter = document.createElement('div'); usageCenter.className = 'gauge-center';
+          var usageVal = document.createElement('span'); usageVal.className = 'gauge-value';
+          usageVal.id = 'gpu-usage-val-' + idx;
+          usageVal.textContent = g.usage_percent != null ? fmt(g.usage_percent, 0, '%') : '—';
+          var usageLbl = document.createElement('span'); usageLbl.className = 'gauge-label'; usageLbl.textContent = 'GPU Usage';
+          usageCenter.appendChild(usageVal); usageCenter.appendChild(usageLbl);
+          usageCell.appendChild(usageSvg); usageCell.appendChild(usageCenter);
+          gaugeRow.appendChild(usageCell);
+
+          // Temperature ring
+          var tempCell = document.createElement('div');
+          tempCell.className = 'gauge-cell';
+          var tempSvg = document.createElementNS(usageSvgNS, 'svg');
+          tempSvg.setAttribute('class', 'gauge-ring');
+          tempSvg.setAttribute('viewBox', '0 0 100 100');
+          var tempTrack = document.createElementNS(usageSvgNS, 'circle');
+          tempTrack.setAttribute('class', 'gauge-track');
+          tempTrack.setAttribute('cx', '50'); tempTrack.setAttribute('cy', '50'); tempTrack.setAttribute('r', '42');
+          var tempFill = document.createElementNS(usageSvgNS, 'circle');
+          tempFill.setAttribute('class', 'gauge-fill');
+          tempFill.setAttribute('cx', '50'); tempFill.setAttribute('cy', '50'); tempFill.setAttribute('r', '42');
+          tempFill.setAttribute('stroke', 'var(--accent-gpu)');
+          tempSvg.appendChild(tempTrack); tempSvg.appendChild(tempFill);
+          var tempC = g.temp_celsius;
+          setRingProgress(tempFill, tempC != null ? tempC : 0, 100);
+          var tempCenter = document.createElement('div'); tempCenter.className = 'gauge-center';
+          var tempVal = document.createElement('span'); tempVal.className = 'gauge-value';
+          tempVal.id = 'gpu-temp-val-' + idx;
+          tempVal.textContent = tempC != null ? fmt(tempC, 0, '°C') : '—';
+          if (tempC != null && tempC >= 85) tempVal.style.color = 'var(--text-danger)';
+          var tempLbl = document.createElement('span'); tempLbl.className = 'gauge-label'; tempLbl.textContent = 'GPU Temp';
+          tempCenter.appendChild(tempVal); tempCenter.appendChild(tempLbl);
+          tempCell.appendChild(tempSvg); tempCell.appendChild(tempCenter);
+          gaugeRow.appendChild(tempCell);
+
+          // Info cell: Clock + VRAM (plain text, no ring)
+          var infoCell = document.createElement('div');
+          infoCell.className = 'gauge-cell';
+          var infoCenter = document.createElement('div');
+          infoCenter.className = 'gauge-center';
+          infoCenter.style.cssText = 'align-items:flex-start;gap:8px;padding-top:8px';
+          var clkDiv = document.createElement('div');
+          var clkLbl = document.createElement('div'); clkLbl.className = 'gauge-label'; clkLbl.textContent = 'Clock';
+          var clkVal = document.createElement('div'); clkVal.className = 'gauge-value';
+          clkVal.style.fontSize = 'clamp(0.85rem,1.4vw,1.05rem)';
+          clkVal.textContent = g.clock_mhz != null ? (g.clock_mhz / 1000).toFixed(2) + ' GHz' : '—';
+          clkDiv.appendChild(clkLbl); clkDiv.appendChild(clkVal);
+          infoCenter.appendChild(clkDiv);
           var vramSub = '';
           if (g.vram_total_mb != null) vramSub = (g.vram_total_mb / 1024).toFixed(1) + ' GB' + (g.vram_type ? ' ' + g.vram_type : '');
-          grid.appendChild(spec('VRAM', g.vram_used_mb != null && g.vram_total_mb != null
-            ? (g.vram_used_mb / 1024).toFixed(1) + ' / ' + (g.vram_total_mb / 1024).toFixed(1) + ' GB' : '—',
-            vramSub, g.vram_total_mb ? pctBar(pctOf(g.vram_used_mb || 0, g.vram_total_mb), 'var(--accent-gpu)') : ''));
+          var vramDiv = document.createElement('div');
+          var vramLbl = document.createElement('div'); vramLbl.className = 'gauge-label'; vramLbl.textContent = 'VRAM';
+          var vramVal = document.createElement('div'); vramVal.className = 'gauge-value';
+          vramVal.style.fontSize = 'clamp(0.85rem,1.4vw,1.05rem)';
+          vramVal.textContent = g.vram_used_mb != null && g.vram_total_mb != null
+            ? (g.vram_used_mb / 1024).toFixed(1) + ' / ' + (g.vram_total_mb / 1024).toFixed(1) + ' GB' : (vramSub || '—');
+          vramDiv.appendChild(vramLbl); vramDiv.appendChild(vramVal);
+          infoCenter.appendChild(vramDiv);
+          infoCell.appendChild(infoCenter);
+          gaugeRow.appendChild(infoCell);
+
+          var grid = gaugeRow; // grid variable reused below for card.appendChild
           card.appendChild(grid);
           els.gpuContainer.appendChild(card);
         });
@@ -1017,7 +1203,7 @@
       } else {
         setText(els.ramUsedVal, '—');
       }
-      setStyle(els.ramUsedBar, 'width', ramPct.toFixed(1) + '%');
+      setRingProgress(els.ramUsedRing, ramPct, 100);
       setText(els.ramPctSub, ramPct.toFixed(0) + '% used');
       setText(els.ramModelVal, ram.model != null ? ram.model : '—');
       setText(els.ramSpeedSub, ram.speed_mhz != null ? ram.speed_mhz + ' MHz' : '—');
