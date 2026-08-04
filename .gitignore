@@ -1,3 +1,6 @@
-/src-tauri/target/
-/node_modules/
+# Rust build artifacts
 src-tauri/target/
+sysctl-helper/target/
+
+# Node / npm
+node_modules/

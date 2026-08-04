@@ -311,6 +311,76 @@
       box-shadow: 0 0 8px currentColor;
     }
 
+    /* ── Fan slider (neomorphic, matches spec card style) ── */
+    .fan-control {
+      display: flex;
+      align-items: center;
+      gap: clamp(6px, 1vw, 10px);
+      margin-top: clamp(4px, 0.8vw, 8px);
+    }
+
+    .fan-slider {
+      flex: 1;
+      -webkit-appearance: none;
+      appearance: none;
+      height: clamp(4px, 0.6vw, 6px);
+      background: var(--surface-2);
+      border-radius: 3px;
+      outline: none;
+      box-shadow: var(--shadow-inset-dark), var(--shadow-inset-light);
+    }
+
+    .fan-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: clamp(14px, 2vw, 20px);
+      height: clamp(14px, 2vw, 20px);
+      border-radius: 50%;
+      background: var(--accent);
+      cursor: pointer;
+      box-shadow: var(--shadow-dark), var(--shadow-light);
+      border: 2px solid var(--surface-1);
+    }
+
+    .fan-slider::-moz-range-thumb {
+      width: clamp(14px, 2vw, 20px);
+      height: clamp(14px, 2vw, 20px);
+      border-radius: 50%;
+      background: var(--accent);
+      cursor: pointer;
+      box-shadow: var(--shadow-dark), var(--shadow-light);
+      border: 2px solid var(--surface-1);
+    }
+
+    .fan-slider:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .fan-slider:disabled::-webkit-slider-thumb {
+      cursor: not-allowed;
+      background: var(--text-muted);
+    }
+
+    .fan-slider:disabled::-moz-range-thumb {
+      cursor: not-allowed;
+      background: var(--text-muted);
+    }
+
+    .fan-percent {
+      font-size: clamp(0.75rem, 1.1vw, 0.9rem);
+      font-weight: 700;
+      color: var(--accent);
+      min-width: clamp(36px, 5vw, 48px);
+      text-align: right;
+    }
+
+    .fan-error {
+      font-size: clamp(0.65rem, 0.9vw, 0.8rem);
+      color: var(--text-danger);
+      margin-top: clamp(2px, 0.3vw, 4px);
+    }
+
     /* ── Circular gauge ring ─────────────────────────────────────────── */
     /* Row that holds the 5 rings side-by-side with wrapping */
     .gauge-row {
@@ -542,6 +612,133 @@
     ::-webkit-scrollbar-thumb:hover {
       background: var(--border-strong);
     }
+
+    /* ── Metric card grid (Graphs page redesign) ────────────────────── */
+    .metric-range-bar {
+      display: flex;
+      align-items: center;
+      gap: clamp(6px, 1vw, 10px);
+      padding: clamp(8px, 1.2vw, 12px) clamp(12px, 1.5vw, 16px);
+      background: var(--surface-1);
+      border-radius: 14px;
+      box-shadow: var(--shadow-dark), var(--shadow-light);
+    }
+
+    .metric-range-label {
+      font-size: clamp(0.8rem, 1.1vw, 0.95rem);
+      color: var(--text-muted);
+      font-weight: 600;
+      margin-right: auto;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    .metric-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(clamp(260px, 22vw, 340px), 1fr));
+      gap: clamp(8px, 1.5vw, 14px);
+    }
+
+    .metric-card {
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: clamp(16px, 2vw, 22px);
+      box-shadow: var(--shadow-dark), var(--shadow-light);
+      display: flex;
+      flex-direction: column;
+      gap: clamp(2px, 0.5vw, 6px);
+      position: relative;
+      overflow: hidden;
+      transition: transform 0.2s ease, border-color 0.2s ease;
+    }
+
+    .metric-card::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 3px;
+      background: var(--card-accent, var(--accent));
+      border-radius: 18px 18px 0 0;
+      opacity: 0.6;
+    }
+
+    .metric-card:hover {
+      border-color: var(--border-strong);
+      transform: translateY(-2px);
+    }
+
+    .metric-current {
+      font-size: clamp(1.8rem, 3.5vw, 2.4rem);
+      font-weight: 700;
+      letter-spacing: -1px;
+      line-height: 1;
+      text-shadow: 0 2px 20px currentColor;
+    }
+
+    .metric-label {
+      font-size: clamp(0.78rem, 1.1vw, 0.92rem);
+      color: var(--text-secondary);
+      font-weight: 500;
+    }
+
+    .metric-chart-wrap {
+      display: flex;
+      gap: 6px;
+      margin-top: clamp(6px, 1vw, 10px);
+    }
+
+    .metric-y-axis {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 0;
+      flex-shrink: 0;
+    }
+
+    .metric-y-axis span {
+      font-size: clamp(0.58rem, 0.8vw, 0.68rem);
+      color: var(--text-muted);
+      text-align: right;
+      white-space: nowrap;
+      line-height: 1;
+    }
+
+    .metric-chart-inner {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .metric-chart-svg {
+      width: 100%;
+      height: clamp(80px, 12vh, 110px);
+      display: block;
+      border-radius: 8px;
+      background: var(--surface-0);
+      box-shadow: var(--shadow-inset-dark), var(--shadow-inset-light);
+    }
+
+    .metric-gridline {
+      stroke: var(--border);
+      stroke-width: 0.5;
+      stroke-dasharray: 4 3;
+    }
+
+    .metric-x-axis {
+      display: flex;
+      justify-content: space-between;
+      padding-top: 4px;
+    }
+
+    .metric-x-axis span {
+      font-size: clamp(0.58rem, 0.8vw, 0.68rem);
+      color: var(--text-muted);
+      line-height: 1;
+    }
   </style>
 </head>
 <body>
@@ -749,48 +946,13 @@
 
         <!-- ============ GRAPHS VIEW ============ -->
         <div class="view" id="view-graphs">
-          <div class="graph-toolbar">
-            <div class="graph-tab active" data-graph="cpu">CPU</div>
-            <div class="graph-tab" data-graph="gpu">GPU</div>
-            <div class="graph-tab" data-graph="ram">RAM</div>
-            <div class="graph-tab" data-graph="disk">Disk</div>
-            <select class="sub-select" id="graph-sub-select" style="display:none"></select>
-            <div style="margin-left:auto;display:flex;gap:6px">
-              <div class="graph-tab range active" data-range="1m">1m</div>
-              <div class="graph-tab range" data-range="5m">5m</div>
-              <div class="graph-tab range" data-range="1h">1h</div>
-            </div>
+          <div class="metric-range-bar">
+            <span class="metric-range-label">Time Range</span>
+            <div class="graph-tab range active" data-range="1m">1 Minute</div>
+            <div class="graph-tab range" data-range="5m">5 Minutes</div>
+            <div class="graph-tab range" data-range="1h">1 Hour</div>
           </div>
-
-          <div class="graph-panel">
-            <div class="graph-title" id="graph-title">CPU</div>
-            <div class="chart-area">
-              <svg width="100%" height="100%" viewBox="0 0 800 240" preserveAspectRatio="none" id="graph-svg">
-                <defs>
-                  <linearGradient id="gCpu" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.35"/>
-                    <stop offset="100%" stop-color="var(--accent)" stop-opacity="0"/>
-                  </linearGradient>
-                  <linearGradient id="gGpu" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stop-color="var(--accent-gpu)" stop-opacity="0.35"/>
-                    <stop offset="100%" stop-color="var(--accent-gpu)" stop-opacity="0"/>
-                  </linearGradient>
-                  <linearGradient id="gRam" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stop-color="var(--accent-ram)" stop-opacity="0.35"/>
-                    <stop offset="100%" stop-color="var(--accent-ram)" stop-opacity="0"/>
-                  </linearGradient>
-                  <linearGradient id="gDisk" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stop-color="var(--accent-disk)" stop-opacity="0.35"/>
-                    <stop offset="100%" stop-color="var(--accent-disk)" stop-opacity="0"/>
-                  </linearGradient>
-                </defs>
-                <polyline id="graph-poly-0" fill="none" stroke-width="1.5" points=""/>
-                <polyline id="graph-poly-1" fill="none" stroke-width="1.5" points=""/>
-                <polyline id="graph-poly-2" fill="none" stroke-width="1.5" points=""/>
-              </svg>
-            </div>
-            <div class="chart-legend" id="graph-legend"></div>
-          </div>
+          <div class="metric-grid" id="metric-grid"></div>
         </div>
       </div>
     </main>
@@ -832,6 +994,9 @@
     var MAX_POINTS = 3600; // 1h at 1Hz
     var graphRange = '1m';
     var history = {}; // key -> [numbers]
+    var fanDebounceTimers = {};
+    var fanLastKnownPercent = {};
+    var tauriInvoke = null;
 
     function pushHist(key, val) {
       if (!history[key]) history[key] = [];
@@ -1208,7 +1373,7 @@
       setText(els.ramModelVal, ram.model != null ? ram.model : '—');
       setText(els.ramSpeedSub, ram.speed_mhz != null ? ram.speed_mhz + ' MHz' : '—');
 
-      // Fans (read-only)
+      // Fans
       if (fans.length) {
         els.fanContainer.innerHTML = '';
         var fg = document.createElement('div');
@@ -1218,8 +1383,46 @@
           if (f.rpm != null) parts.push(f.rpm + ' RPM');
           if (f.percent != null) parts.push(f.percent + '%');
           if (!f.writable) parts.push('(read-only)');
-          fg.appendChild(spec(f.label || 'Fan', f.rpm != null ? f.rpm + ' RPM' : '—',
-            parts.join(' · '), f.percent != null ? pctBar(f.percent, 'var(--accent)') : ''));
+          var barHtml = f.percent != null ? pctBar(f.percent, 'var(--accent)') : '';
+          var card = spec(f.label || 'Fan', f.rpm != null ? f.rpm + ' RPM' : '—',
+            parts.join(' · '), barHtml);
+          if (f.writable) {
+            var control = document.createElement('div');
+            control.className = 'fan-control';
+            var slider = document.createElement('input');
+            slider.type = 'range';
+            slider.min = '0';
+            slider.max = '100';
+            slider.value = fanLastKnownPercent[f.label] != null ? fanLastKnownPercent[f.label] : (f.percent != null ? f.percent : 0);
+            slider.className = 'fan-slider';
+            var pctLabel = document.createElement('span');
+            pctLabel.className = 'fan-percent';
+            pctLabel.textContent = slider.value + '%';
+            control.appendChild(slider);
+            control.appendChild(pctLabel);
+            card.appendChild(control);
+            var errorEl = document.createElement('div');
+            errorEl.className = 'fan-error';
+            card.appendChild(errorEl);
+            slider.addEventListener('input', function () {
+              pctLabel.textContent = slider.value + '%';
+              if (fanDebounceTimers[f.label]) clearTimeout(fanDebounceTimers[f.label]);
+              fanDebounceTimers[f.label] = setTimeout(function () {
+                (async function () {
+                  try {
+                    await tauriInvoke('set_fan_speed', { label: f.label, percent: parseInt(slider.value) });
+                    fanLastKnownPercent[f.label] = parseInt(slider.value);
+                    errorEl.textContent = '';
+                  } catch (err) {
+                    slider.value = fanLastKnownPercent[f.label] != null ? fanLastKnownPercent[f.label] : (f.percent != null ? f.percent : 0);
+                    pctLabel.textContent = slider.value + '%';
+                    errorEl.textContent = 'Failed to set speed';
+                  }
+                })();
+              }, 300);
+            });
+          }
+          fg.appendChild(card);
         });
         els.fanContainer.appendChild(fg);
       } else {
@@ -1259,71 +1462,213 @@
     }
 
     // ---------------------------------------------------------------------
-    // Graph view
+    // Metric Cards (Graphs view) — one card per metric, all visible
     // ---------------------------------------------------------------------
-    var graphKind = 'cpu';
-    var graphSubIndex = 0;
-    var GRAPH_DEFS = {
-      cpu: { title: 'CPU', series: [
-        { key: 'cpu_usage', label: 'Usage %', color: 'var(--accent)', grad: 'gCpu', max: 100 },
-        { key: 'cpu_temp', label: 'Temp °C', color: '#f87171', grad: null, max: 100 },
-        { key: 'cpu_clock', label: 'Clock GHz', color: '#34d399', grad: null, max: 5 },
-      ]},
-      gpu: { title: 'GPU', series: [
-        { key: 'gpu_usage', label: 'Usage %', color: 'var(--accent-gpu)', grad: 'gGpu', max: 100 },
-        { key: 'gpu_temp', label: 'Temp °C', color: '#f87171', grad: null, max: 100 },
-        { key: 'gpu_clock', label: 'Clock GHz', color: '#34d399', grad: null, max: 3 },
-      ]},
-      ram: { title: 'RAM', series: [
-        { key: 'ram_pct', label: 'Usage %', color: 'var(--accent-ram)', grad: 'gRam', max: 100 },
-      ]},
-      disk: { title: 'Disk', series: [
-        { key: 'disk_pct', label: 'Used %', color: 'var(--accent-disk)', grad: 'gDisk', max: 100 },
-      ]},
+    var MINI_W = 300, MINI_H = 110, MINI_PAD = 5;
+    var metricCardCache = {};
+    var lastCardIds = '';
+
+    var TIME_LABELS = {
+      '1m':  ['-1m', '-30s', 'now'],
+      '5m':  ['-5m', '-2m 30s', 'now'],
+      '1h':  ['-1h', '-30m', 'now'],
     };
 
-    function renderGraph() {
-      var def = GRAPH_DEFS[graphKind];
-      setText(document.getElementById('graph-title'), def.title);
-      // sub-select for gpu/disk multi-instance
-      var subSel = document.getElementById('graph-sub-select');
-      var needSub = (graphKind === 'gpu' && lastGpus.length > 1) || (graphKind === 'disk' && lastDisks.length > 1);
-      if (needSub) {
-        subSel.style.display = '';
-        subSel.innerHTML = '';
-        var items = graphKind === 'gpu' ? lastGpus : lastDisks;
-        items.forEach(function (it, i) {
-          var o = document.createElement('option');
-          o.value = i;
-          o.textContent = (graphKind === 'gpu' ? (it.name || ('GPU ' + (i + 1))) : (it.device || ('Disk ' + (i + 1))));
-          subSel.appendChild(o);
-        });
-        subSel.value = graphSubIndex;
-      } else {
-        subSel.style.display = 'none';
-        graphSubIndex = 0;
-      }
+    function getMetricDefs() {
+      var defs = [
+        { id: 'cpu_usage', key: 'cpu_usage', label: 'CPU Usage', color: 'var(--accent)', max: 100,
+          yLabels: ['100%', '50%', '0%'],
+          fmtVal: function(v) { return v != null ? Math.round(v) + '%' : '—'; } },
+        { id: 'cpu_temp', key: 'cpu_temp', label: 'CPU Temperature', color: 'var(--accent)', max: 100,
+          yLabels: ['100°C', '50°C', '0°C'],
+          fmtVal: function(v) { return v != null ? Math.round(v) + '°C' : '—'; } },
+        { id: 'cpu_clock', key: 'cpu_clock', label: 'CPU Clock Speed', color: 'var(--accent)', max: 5,
+          yLabels: ['5 GHz', '2.5 GHz', '0'],
+          fmtVal: function(v) { return v != null ? v.toFixed(2) + ' GHz' : '—'; } },
+      ];
 
-      // build series keys based on sub index
-      var keys = def.series.map(function (s) {
-        return s.key + (graphKind === 'gpu' || graphKind === 'disk' ? '_' + graphSubIndex : '');
+      lastGpus.forEach(function(g, i) {
+        var name = g.name || ('GPU ' + (i + 1));
+        defs.push({ id: 'gpu_usage_' + i, key: 'gpu_usage_' + i, label: name + ' Usage',
+          color: 'var(--accent-gpu)', max: 100,
+          yLabels: ['100%', '50%', '0%'],
+          fmtVal: function(v) { return v != null ? Math.round(v) + '%' : '—'; } });
+        defs.push({ id: 'gpu_temp_' + i, key: 'gpu_temp_' + i, label: name + ' Temperature',
+          color: 'var(--accent-gpu)', max: 100,
+          yLabels: ['100°C', '50°C', '0°C'],
+          fmtVal: function(v) { return v != null ? Math.round(v) + '°C' : '—'; } });
       });
 
-      var polys = [document.getElementById('graph-poly-0'), document.getElementById('graph-poly-1'), document.getElementById('graph-poly-2')];
-      var legend = document.getElementById('graph-legend');
-      legend.innerHTML = '';
-      def.series.forEach(function (s, i) {
-        var k = keys[i];
-        var arr = seriesForRange(history[k] || []);
-        var maxV = s.max;
-        setAttr(polys[i], 'points', points(arr, maxV));
-        setAttr(polys[i], 'stroke', s.color);
-        setAttr(polys[i], 'fill', s.grad ? 'url(#' + s.grad + ')' : 'none');
-        // legend
-        var li = document.createElement('div');
-        li.className = 'chart-legend-item';
-        li.innerHTML = '<span class="chart-legend-dot" style="background:' + s.color + '"></span>' + s.label;
-        legend.appendChild(li);
+      defs.push({ id: 'ram_pct', key: 'ram_pct', label: 'Memory Usage',
+        color: 'var(--accent-ram)', max: 100,
+        yLabels: ['100%', '50%', '0%'],
+        fmtVal: function(v) { return v != null ? Math.round(v) + '%' : '—'; } });
+
+      lastDisks.forEach(function(d, i) {
+        var name = d.device || ('Disk ' + (i + 1));
+        defs.push({ id: 'disk_pct_' + i, key: 'disk_pct_' + i, label: name + ' Storage Used',
+          color: 'var(--accent-disk)', max: 100,
+          yLabels: ['100%', '50%', '0%'],
+          fmtVal: function(v) { return v != null ? Math.round(v) + '%' : '—'; } });
+      });
+
+      return defs;
+    }
+
+    function miniLinePoints(series, maxVal) {
+      if (!series.length) return '';
+      var plotH = MINI_H - MINI_PAD * 2;
+      var step = MINI_W / Math.max(1, series.length - 1);
+      var out = '';
+      for (var i = 0; i < series.length; i++) {
+        var x = i * step;
+        var norm = maxVal > 0 ? Math.min(1, series[i] / maxVal) : 0;
+        var y = MINI_PAD + plotH * (1 - norm);
+        out += (i ? ' ' : '') + x.toFixed(1) + ',' + y.toFixed(1);
+      }
+      return out;
+    }
+
+    function miniAreaPoints(series, maxVal) {
+      if (!series.length) return '';
+      var plotH = MINI_H - MINI_PAD * 2;
+      var bottom = MINI_PAD + plotH;
+      var step = MINI_W / Math.max(1, series.length - 1);
+      var lastX = step * Math.max(0, series.length - 1);
+      var pts = '0,' + bottom + ' ';
+      for (var i = 0; i < series.length; i++) {
+        var x = i * step;
+        var norm = maxVal > 0 ? Math.min(1, series[i] / maxVal) : 0;
+        var y = MINI_PAD + plotH * (1 - norm);
+        pts += x.toFixed(1) + ',' + y.toFixed(1) + ' ';
+      }
+      pts += lastX.toFixed(1) + ',' + bottom;
+      return pts;
+    }
+
+    function createMetricCard(def) {
+      var NS = 'http://www.w3.org/2000/svg';
+      var card = document.createElement('div');
+      card.className = 'metric-card';
+      card.style.setProperty('--card-accent', def.color);
+
+      var valueEl = document.createElement('div');
+      valueEl.className = 'metric-current';
+      valueEl.style.color = def.color;
+      valueEl.textContent = '—';
+      card.appendChild(valueEl);
+
+      var labelEl = document.createElement('div');
+      labelEl.className = 'metric-label';
+      labelEl.textContent = def.label;
+      card.appendChild(labelEl);
+
+      var chartWrap = document.createElement('div');
+      chartWrap.className = 'metric-chart-wrap';
+
+      var yAxis = document.createElement('div');
+      yAxis.className = 'metric-y-axis';
+      def.yLabels.forEach(function(lbl) {
+        var s = document.createElement('span');
+        s.textContent = lbl;
+        yAxis.appendChild(s);
+      });
+      chartWrap.appendChild(yAxis);
+
+      var chartInner = document.createElement('div');
+      chartInner.className = 'metric-chart-inner';
+
+      var svg = document.createElementNS(NS, 'svg');
+      svg.setAttribute('class', 'metric-chart-svg');
+      svg.setAttribute('viewBox', '0 0 ' + MINI_W + ' ' + MINI_H);
+      svg.setAttribute('preserveAspectRatio', 'none');
+
+      var svgDefs = document.createElementNS(NS, 'defs');
+      var grad = document.createElementNS(NS, 'linearGradient');
+      grad.setAttribute('id', 'mg-' + def.id);
+      grad.setAttribute('x1', '0'); grad.setAttribute('y1', '0');
+      grad.setAttribute('x2', '0'); grad.setAttribute('y2', '1');
+      var stop1 = document.createElementNS(NS, 'stop');
+      stop1.setAttribute('offset', '0%');
+      stop1.setAttribute('stop-color', def.color);
+      stop1.setAttribute('stop-opacity', '0.3');
+      var stop2 = document.createElementNS(NS, 'stop');
+      stop2.setAttribute('offset', '100%');
+      stop2.setAttribute('stop-color', def.color);
+      stop2.setAttribute('stop-opacity', '0.02');
+      grad.appendChild(stop1); grad.appendChild(stop2);
+      svgDefs.appendChild(grad);
+      svg.appendChild(svgDefs);
+
+      var plotH = MINI_H - MINI_PAD * 2;
+      [MINI_PAD, MINI_PAD + plotH / 2, MINI_PAD + plotH].forEach(function(y) {
+        var line = document.createElementNS(NS, 'line');
+        line.setAttribute('class', 'metric-gridline');
+        line.setAttribute('x1', '0'); line.setAttribute('y1', String(y));
+        line.setAttribute('x2', String(MINI_W)); line.setAttribute('y2', String(y));
+        svg.appendChild(line);
+      });
+
+      var polygon = document.createElementNS(NS, 'polygon');
+      polygon.setAttribute('fill', 'url(#mg-' + def.id + ')');
+      polygon.setAttribute('points', '');
+      svg.appendChild(polygon);
+
+      var polyline = document.createElementNS(NS, 'polyline');
+      polyline.setAttribute('fill', 'none');
+      polyline.setAttribute('stroke', def.color);
+      polyline.setAttribute('stroke-width', '2');
+      polyline.setAttribute('stroke-linejoin', 'round');
+      polyline.setAttribute('stroke-linecap', 'round');
+      polyline.setAttribute('points', '');
+      svg.appendChild(polyline);
+
+      chartInner.appendChild(svg);
+
+      var xAxis = document.createElement('div');
+      xAxis.className = 'metric-x-axis';
+      var xLabels = [];
+      for (var xi = 0; xi < 3; xi++) {
+        var sp = document.createElement('span');
+        xAxis.appendChild(sp);
+        xLabels.push(sp);
+      }
+      chartInner.appendChild(xAxis);
+      chartWrap.appendChild(chartInner);
+      card.appendChild(chartWrap);
+
+      return { card: card, valueEl: valueEl, polyline: polyline, polygon: polygon, xLabels: xLabels };
+    }
+
+    function renderMetricCards() {
+      var defs = getMetricDefs();
+      var grid = document.getElementById('metric-grid');
+      var ids = defs.map(function(d) { return d.id; }).join(',');
+
+      if (ids !== lastCardIds) {
+        grid.innerHTML = '';
+        metricCardCache = {};
+        defs.forEach(function(def) {
+          var cached = createMetricCard(def);
+          metricCardCache[def.id] = cached;
+          grid.appendChild(cached.card);
+        });
+        lastCardIds = ids;
+      }
+
+      var timeLabels = TIME_LABELS[graphRange] || TIME_LABELS['1m'];
+      defs.forEach(function(def) {
+        var c = metricCardCache[def.id];
+        if (!c) return;
+        var arr = history[def.key] || [];
+        var latest = arr.length > 0 ? arr[arr.length - 1] : null;
+        c.valueEl.textContent = def.fmtVal(latest);
+        var series = seriesForRange(arr);
+        c.polyline.setAttribute('points', miniLinePoints(series, def.max));
+        c.polygon.setAttribute('points', miniAreaPoints(series, def.max));
+        for (var ti = 0; ti < 3; ti++) {
+          c.xLabels[ti].textContent = timeLabels[ti];
+        }
       });
     }
 
@@ -1355,7 +1700,7 @@
       });
 
       if (document.getElementById('view-graphs').classList.contains('active')) {
-        renderGraph();
+        renderMetricCards();
       }
     }
 
@@ -1378,7 +1723,7 @@
       var meta = VIEW_META[v] || VIEW_META.specs;
       setText(document.getElementById('view-title'), meta.title);
       setText(document.getElementById('view-sub'), meta.sub);
-      if (v === 'graphs') renderGraph();
+      if (v === 'graphs') renderMetricCards();
     }
 
     document.querySelectorAll('.nav-item[data-view]').forEach(function (n) {
@@ -1387,26 +1732,13 @@
         setView(n.getAttribute('data-view'));
       });
     });
-    document.querySelectorAll('.graph-tab[data-graph]').forEach(function (t) {
-      t.addEventListener('click', function () {
-        document.querySelectorAll('.graph-tab[data-graph]').forEach(function (x) { x.classList.remove('active'); });
-        t.classList.add('active');
-        graphKind = t.getAttribute('data-graph');
-        graphSubIndex = 0;
-        renderGraph();
-      });
-    });
     document.querySelectorAll('.graph-tab.range').forEach(function (t) {
       t.addEventListener('click', function () {
         document.querySelectorAll('.graph-tab.range').forEach(function (x) { x.classList.remove('active'); });
         t.classList.add('active');
         graphRange = t.getAttribute('data-range');
-        renderGraph();
+        renderMetricCards();
       });
-    });
-    document.getElementById('graph-sub-select').addEventListener('change', function (e) {
-      graphSubIndex = parseInt(e.target.value, 10) || 0;
-      renderGraph();
     });
 
     // ---------------------------------------------------------------------
@@ -1433,12 +1765,12 @@
     // Boot sequence
     // ---------------------------------------------------------------------
     function boot(tauri) {
-      var invoke = tauri.core.invoke;
+      tauriInvoke = tauri.core.invoke;
 
       // 1. Fetch static system specs for the Specifications page (once on boot).
       (async function () {
         try {
-          var sp = await invoke('get_system_specs');
+          var sp = await tauriInvoke('get_system_specs');
           applySystemSpecs(sp);
         } catch (err) {
           console.error('[SysCtrl] get_system_specs failed:', err);
@@ -1450,7 +1782,7 @@
       // 2. Fetch an initial live snapshot for the Overview page.
       (async function () {
         try {
-          var snap = await invoke('get_snapshot');
+          var snap = await tauriInvoke('get_snapshot');
           applySnapshot(snap);
           setConnected(true);
         } catch (err) {
@@ -1462,7 +1794,7 @@
       // 3. Fetch host info for the Overview device card.
       (async function () {
         try {
-          var info = await invoke('get_host_info');
+          var info = await tauriInvoke('get_host_info');
           applyHostInfo(info);
         } catch (err) {
           console.error('[SysCtrl] get_host_info failed:', err);
