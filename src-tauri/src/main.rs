@@ -7,6 +7,7 @@ mod specs;
 
 use ipc::AppState;
 use std::sync::Mutex;
+use tauri::Manager;
 
 fn main() {
     // Check for the --mock flag before anything else.
@@ -36,6 +37,13 @@ fn main() {
             // Start the 1 Hz background loop that pushes snapshots to all
             // webview windows via the "sysctrl://snapshot" event.
             ipc::start_polling_loop(app.handle());
+
+            // Set the window icon (works in dev + production on all platforms).
+            if let Some(window) = app.get_webview_window("main") {
+                let icon = tauri::include_image!("icons/icon.png");
+                let _ = window.set_icon(icon);
+            }
+
             Ok(())
         })
         .run(tauri::generate_context!())
