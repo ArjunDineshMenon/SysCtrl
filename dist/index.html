@@ -739,6 +739,222 @@
       color: var(--text-muted);
       line-height: 1;
     }
+
+    /* ── Alerts settings page ───────────────────────────────────────────── */
+    .alert-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: clamp(8px, 1.2vw, 12px);
+    }
+
+    /* Toggle switch */
+    .toggle-wrap {
+      display: flex;
+      align-items: center;
+      gap: clamp(8px, 1.2vw, 12px);
+    }
+
+    .toggle-label {
+      font-size: clamp(0.85rem, 1.2vw, 1rem);
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .toggle-switch {
+      position: relative;
+      width: clamp(40px, 5vw, 52px);
+      height: clamp(22px, 2.8vw, 28px);
+      flex-shrink: 0;
+    }
+
+    .toggle-switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+      position: absolute;
+    }
+
+    .toggle-track {
+      position: absolute;
+      inset: 0;
+      background: var(--surface-2);
+      border-radius: 99px;
+      cursor: pointer;
+      transition: background 0.2s ease;
+      box-shadow: var(--shadow-inset-dark), var(--shadow-inset-light);
+    }
+
+    .toggle-track::after {
+      content: '';
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: clamp(16px, 2.2vw, 22px);
+      height: clamp(16px, 2.2vw, 22px);
+      background: var(--text-muted);
+      border-radius: 50%;
+      transition: transform 0.2s ease, background 0.2s ease;
+      box-shadow: var(--shadow-dark);
+    }
+
+    .toggle-switch input:checked + .toggle-track {
+      background: rgba(74, 158, 255, 0.25);
+      box-shadow: var(--shadow-inset-dark), var(--shadow-inset-light),
+                  0 0 12px rgba(74, 158, 255, 0.3);
+    }
+
+    .toggle-switch input:checked + .toggle-track::after {
+      transform: translateX(clamp(18px, 2.2vw, 24px));
+      background: var(--accent);
+    }
+
+    .toggle-status {
+      font-size: clamp(0.75rem, 1vw, 0.9rem);
+      color: var(--text-muted);
+      font-style: italic;
+    }
+
+    /* Threshold input rows */
+    .alert-fields {
+      display: flex;
+      flex-direction: column;
+      gap: clamp(8px, 1.2vw, 12px);
+    }
+
+    .alert-field {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--surface-0);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: clamp(10px, 1.4vw, 14px) clamp(12px, 1.6vw, 16px);
+      box-shadow: var(--shadow-dark), var(--shadow-light);
+      gap: clamp(8px, 1.2vw, 12px);
+    }
+
+    .alert-field-label {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .alert-field-label .label {
+      font-size: clamp(0.75rem, 1vw, 0.88rem);
+      color: var(--text-muted);
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .alert-field-label .desc {
+      font-size: clamp(0.78rem, 1.1vw, 0.92rem);
+      color: var(--text-primary);
+      font-weight: 500;
+    }
+
+    .alert-input-wrap {
+      display: flex;
+      align-items: center;
+      gap: clamp(6px, 1vw, 10px);
+    }
+
+    .alert-input {
+      width: clamp(70px, 8vw, 100px);
+      background: var(--surface-2);
+      color: var(--text-primary);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: clamp(5px, 0.8vw, 8px) clamp(8px, 1.1vw, 12px);
+      font-size: clamp(0.9rem, 1.3vw, 1.05rem);
+      font-weight: 600;
+      text-align: right;
+      outline: none;
+      box-shadow: var(--shadow-inset-dark), var(--shadow-inset-light);
+      transition: border-color 0.15s ease;
+      -moz-appearance: textfield;
+    }
+
+    .alert-input::-webkit-outer-spin-button,
+    .alert-input::-webkit-inner-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+
+    .alert-input:focus {
+      border-color: var(--accent);
+    }
+
+    .alert-unit {
+      font-size: clamp(0.78rem, 1vw, 0.9rem);
+      color: var(--text-muted);
+      font-weight: 600;
+      min-width: 24px;
+    }
+
+    /* Save / status bar */
+    .alert-actions {
+      display: flex;
+      align-items: center;
+      gap: clamp(10px, 1.5vw, 16px);
+      margin-top: clamp(4px, 0.8vw, 8px);
+    }
+
+    .save-btn {
+      padding: clamp(7px, 1.1vw, 10px) clamp(18px, 2.5vw, 24px);
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 12px;
+      font-size: clamp(0.82rem, 1.2vw, 0.96rem);
+      font-weight: 700;
+      cursor: pointer;
+      letter-spacing: 0.03em;
+      box-shadow: var(--shadow-dark), 0 0 12px rgba(74, 158, 255, 0.35);
+      transition: opacity 0.15s ease, transform 0.1s ease;
+    }
+
+    .save-btn:hover { opacity: 0.88; }
+    .save-btn:active { transform: scale(0.97); }
+
+    .alert-save-status {
+      font-size: clamp(0.78rem, 1vw, 0.9rem);
+      color: var(--text-muted);
+      font-style: italic;
+      transition: opacity 0.3s ease;
+    }
+
+    .alert-save-status.ok  { color: var(--text-success); font-style: normal; }
+    .alert-save-status.err { color: var(--text-danger);  font-style: normal; }
+
+    /* Notification permission status badge */
+    .notif-status {
+      display: flex;
+      align-items: center;
+      gap: clamp(6px, 0.9vw, 10px);
+      padding: clamp(8px, 1.2vw, 12px) clamp(12px, 1.5vw, 16px);
+      border-radius: 12px;
+      font-size: clamp(0.78rem, 1vw, 0.9rem);
+      font-weight: 500;
+      background: var(--surface-0);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-dark), var(--shadow-light);
+    }
+
+    .notif-status.granted {
+      border-color: var(--border-success);
+      color: var(--text-success);
+    }
+
+    .notif-status.denied {
+      border-color: rgba(248, 113, 113, 0.4);
+      color: var(--text-danger);
+    }
+
+    .notif-status.pending {
+      color: var(--text-muted);
+    }
   </style>
 </head>
 <body>
@@ -763,7 +979,7 @@
         <div class="nav-section">
           <div class="nav-section-label">Settings</div>
           <div class="nav-item nav-future"><i>⚙️</i><span>General</span></div>
-          <div class="nav-item nav-future"><i>🔔</i><span>Alerts</span></div>
+          <div class="nav-item" id="nav-alerts" data-view="alerts"><i>🔔</i><span>Alerts</span></div>
         </div>
       </nav>
     </aside>
@@ -953,6 +1169,81 @@
             <div class="graph-tab range" data-range="1h">1 Hour</div>
           </div>
           <div class="metric-grid" id="metric-grid"></div>
+        </div>
+
+        <!-- ============ ALERTS VIEW ============ -->
+        <div class="view" id="view-alerts">
+
+          <!-- Notification permission status -->
+          <div class="section">
+            <div class="section-title"><i>🔔</i> Desktop Notifications</div>
+            <div id="notif-perm-status" class="notif-status pending">
+              <span id="notif-perm-icon">⏳</span>
+              <span id="notif-perm-text">Checking notification permission…</span>
+            </div>
+          </div>
+
+          <!-- Master toggle + thresholds -->
+          <div class="section">
+            <div class="alert-header">
+              <div class="section-title" style="margin-bottom:0"><i>⚙️</i> Alert Thresholds</div>
+              <div class="toggle-wrap">
+                <span class="toggle-label">Alerts</span>
+                <label class="toggle-switch">
+                  <input type="checkbox" id="alert-enabled" checked>
+                  <span class="toggle-track"></span>
+                </label>
+                <span class="toggle-status" id="alert-toggle-status">Enabled</span>
+              </div>
+            </div>
+
+            <div class="alert-fields">
+              <!-- CPU temperature -->
+              <div class="alert-field">
+                <div class="alert-field-label">
+                  <div class="label">CPU Temperature</div>
+                  <div class="desc">Fire alert when CPU temp exceeds threshold</div>
+                </div>
+                <div class="alert-input-wrap">
+                  <input class="alert-input" type="number" id="alert-cpu-temp"
+                         min="30" max="120" step="1" value="85">
+                  <span class="alert-unit">°C</span>
+                </div>
+              </div>
+
+              <!-- GPU temperature -->
+              <div class="alert-field">
+                <div class="alert-field-label">
+                  <div class="label">GPU Temperature</div>
+                  <div class="desc">Fire alert when any GPU temp exceeds threshold</div>
+                </div>
+                <div class="alert-input-wrap">
+                  <input class="alert-input" type="number" id="alert-gpu-temp"
+                         min="30" max="120" step="1" value="90">
+                  <span class="alert-unit">°C</span>
+                </div>
+              </div>
+
+              <!-- Disk usage -->
+              <div class="alert-field">
+                <div class="alert-field-label">
+                  <div class="label">Disk Usage</div>
+                  <div class="desc">Fire alert when any disk exceeds this usage</div>
+                </div>
+                <div class="alert-input-wrap">
+                  <input class="alert-input" type="number" id="alert-disk-pct"
+                         min="1" max="99" step="1" value="90">
+                  <span class="alert-unit">%</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="alert-actions">
+              <button class="save-btn" id="alert-save-btn">Save</button>
+              <span class="alert-save-status" id="alert-save-status"></span>
+            </div>
+          </div>
+
         </div>
       </div>
     </main>
@@ -1708,9 +1999,10 @@
     // Navigation
     // ---------------------------------------------------------------------
     var VIEW_META = {
-      specs:    { title: 'Specifications',      sub: 'Static hardware information' },
-      overview: { title: 'System Overview',     sub: 'Real-time hardware metrics'  },
-      graphs:   { title: 'Graphs',              sub: 'Historical trends'           },
+      specs:    { title: 'Specifications',      sub: 'Static hardware information'    },
+      overview: { title: 'System Overview',     sub: 'Real-time hardware metrics'     },
+      graphs:   { title: 'Graphs',              sub: 'Historical trends'              },
+      alerts:   { title: 'Alert Thresholds',    sub: 'Desktop notification settings'  },
     };
 
     function setView(v) {
@@ -1720,10 +2012,12 @@
       document.getElementById('view-specs').classList.toggle('active', v === 'specs');
       document.getElementById('view-overview').classList.toggle('active', v === 'overview');
       document.getElementById('view-graphs').classList.toggle('active', v === 'graphs');
+      document.getElementById('view-alerts').classList.toggle('active', v === 'alerts');
       var meta = VIEW_META[v] || VIEW_META.specs;
       setText(document.getElementById('view-title'), meta.title);
       setText(document.getElementById('view-sub'), meta.sub);
       if (v === 'graphs') renderMetricCards();
+      if (v === 'alerts') initAlertsPage();
     }
 
     document.querySelectorAll('.nav-item[data-view]').forEach(function (n) {
@@ -1812,6 +2106,141 @@
           console.error('[SysCtrl] listen failed:', err);
         }
       })();
+    }
+
+    // ---------------------------------------------------------------------
+    // Alerts page — load / save / permission flow
+    // ---------------------------------------------------------------------
+    var alertsPageInited = false;   // lazy init flag
+    var alertSaveTimer = null;      // debounce timer for auto-save
+    var notifPermChecked = false;   // permission check run at most once
+
+    function initAlertsPage() {
+      if (!tauriInvoke) return;
+
+      // Load current thresholds from backend (always refresh on each visit
+      // so reopening the page shows the latest saved values).
+      (async function () {
+        try {
+          var t = await tauriInvoke('get_alert_thresholds');
+          var cpuIn  = document.getElementById('alert-cpu-temp');
+          var gpuIn  = document.getElementById('alert-gpu-temp');
+          var diskIn = document.getElementById('alert-disk-pct');
+          var tog    = document.getElementById('alert-enabled');
+          if (cpuIn)  cpuIn.value  = t.cpu_temp_celsius;
+          if (gpuIn)  gpuIn.value  = t.gpu_temp_celsius;
+          if (diskIn) diskIn.value = t.disk_percent_full;
+          if (tog)    tog.checked  = t.enabled;
+          updateToggleStatus(t.enabled);
+        } catch (err) {
+          console.error('[SysCtrl] get_alert_thresholds failed:', err);
+        }
+      })();
+
+      // Wire up event listeners only once.
+      if (!alertsPageInited) {
+        alertsPageInited = true;
+
+        var tog    = document.getElementById('alert-enabled');
+        var cpuIn  = document.getElementById('alert-cpu-temp');
+        var gpuIn  = document.getElementById('alert-gpu-temp');
+        var diskIn = document.getElementById('alert-disk-pct');
+        var saveBtn = document.getElementById('alert-save-btn');
+
+        function scheduleSave() {
+          if (alertSaveTimer) clearTimeout(alertSaveTimer);
+          alertSaveTimer = setTimeout(doSave, 400);
+        }
+
+        function doSave() {
+          if (!tauriInvoke) return;
+          var thresholds = {
+            cpu_temp_celsius:  parseFloat(cpuIn.value)  || 85,
+            gpu_temp_celsius:  parseFloat(gpuIn.value)  || 90,
+            disk_percent_full: parseFloat(diskIn.value) || 90,
+            enabled: tog.checked,
+          };
+          (async function () {
+            var statusEl = document.getElementById('alert-save-status');
+            try {
+              await tauriInvoke('set_alert_thresholds', { thresholds: thresholds });
+              if (statusEl) {
+                statusEl.textContent = 'Saved ✓';
+                statusEl.className = 'alert-save-status ok';
+                setTimeout(function () {
+                  statusEl.textContent = '';
+                  statusEl.className = 'alert-save-status';
+                }, 2500);
+              }
+            } catch (err) {
+              console.error('[SysCtrl] set_alert_thresholds failed:', err);
+              if (statusEl) {
+                statusEl.textContent = 'Save failed';
+                statusEl.className = 'alert-save-status err';
+              }
+            }
+          })();
+        }
+
+        if (tog) {
+          tog.addEventListener('change', function () {
+            updateToggleStatus(tog.checked);
+            scheduleSave();
+          });
+        }
+        if (cpuIn)  cpuIn.addEventListener('input',  scheduleSave);
+        if (gpuIn)  gpuIn.addEventListener('input',  scheduleSave);
+        if (diskIn) diskIn.addEventListener('input',  scheduleSave);
+        if (saveBtn) saveBtn.addEventListener('click', function () {
+          if (alertSaveTimer) clearTimeout(alertSaveTimer);
+          doSave();
+        });
+      }
+
+      // Check / request notification permission (once per session).
+      if (!notifPermChecked) {
+        notifPermChecked = true;
+        (async function () {
+          var statusDiv  = document.getElementById('notif-perm-status');
+          var statusIcon = document.getElementById('notif-perm-icon');
+          var statusText = document.getElementById('notif-perm-text');
+
+          try {
+            var notif = window.__TAURI__ && window.__TAURI__.notification;
+            if (!notif) throw new Error('Notification API not available');
+
+            var granted = await notif.isPermissionGranted();
+            if (!granted) {
+              var result = await notif.requestPermission();
+              granted = result === 'granted';
+            }
+
+            if (granted) {
+              if (statusDiv)  { statusDiv.className  = 'notif-status granted'; }
+              if (statusIcon) { statusIcon.textContent = '✅'; }
+              if (statusText) { statusText.textContent = 'Notifications permitted — alerts will appear as desktop notifications'; }
+            } else {
+              if (statusDiv)  { statusDiv.className  = 'notif-status denied'; }
+              if (statusIcon) { statusIcon.textContent = '❌'; }
+              if (statusText) { statusText.textContent = 'Notification permission denied — alerts will not appear until permission is granted'; }
+            }
+          } catch (err) {
+            // On Linux the Tauri notification plugin typically auto-grants;
+            // log the error but don’t break the page.
+            console.warn('[SysCtrl] notification permission check failed:', err);
+            if (statusDiv)  { statusDiv.className  = 'notif-status pending'; }
+            if (statusIcon) { statusIcon.textContent = 'ℹ️'; }
+            if (statusText) { statusText.textContent = 'Could not check notification permission — notifications may still work on Linux'; }
+          }
+        })();
+      }
+    }
+
+    function updateToggleStatus(enabled) {
+      var el = document.getElementById('alert-toggle-status');
+      if (!el) return;
+      el.textContent = enabled ? 'Enabled' : 'Disabled';
+      el.style.color = enabled ? 'var(--text-success)' : 'var(--text-danger)';
     }
 
     waitForTauri(boot);

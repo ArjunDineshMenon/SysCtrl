@@ -23,15 +23,20 @@ fn main() {
 
     let app_state = AppState {
         backends: Mutex::new(backends),
+        alert_thresholds: Mutex::new(ipc::AlertThresholds::default()),
+        alert_states: Mutex::new(ipc::AlertStates::default()),
     };
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
         .manage(app_state)
         .invoke_handler(tauri::generate_handler![
             ipc::get_snapshot,
             ipc::get_host_info,
             ipc::get_system_specs,
             ipc::set_fan_speed,
+            ipc::get_alert_thresholds,
+            ipc::set_alert_thresholds,
         ])
         .setup(|app| {
             // Start the 1 Hz background loop that pushes snapshots to all
