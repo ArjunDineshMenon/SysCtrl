@@ -96,6 +96,13 @@ pub struct AppState {
     pub alert_thresholds: Mutex<AlertThresholds>,
     /// Rising-edge debounce flags, one per sensor type / index.
     pub alert_states: Mutex<AlertStates>,
+    /// Most-recently collected snapshot, shared with the /metrics HTTP server.
+    ///
+    /// Written by the 1 Hz polling loop on every cycle; read by the metrics
+    /// server thread on each GET /metrics request.  Starts as `None` until the
+    /// first poll cycle completes — the HTTP handler returns an empty 200 in
+    /// that case rather than panicking.
+    pub latest_snapshot: Mutex<Option<SystemSnapshot>>,
 }
 
 // ---------------------------------------------------------------------------
@@ -372,6 +379,14 @@ pub fn start_polling_loop(app: &AppHandle) {
                 collect_snapshot(&guard)
                 // `guard` is dropped here — backends lock released before alert checking.
             };
+
+            // Cache the snapshot for the Prometheus /metrics HTTP endpoint.
+            // This write is outside every other lock, so there is no deadlock risk.
+            {
+                let state = handle.state::<AppState>();
+                let mut cached = state.latest_snapshot.lock().unwrap_or_else(|e| e.into_inner());
+                *cached = Some(snapshot.clone());
+            }
 
             // Emit to all webview windows.
             if let Err(e) = handle.emit("sysctrl://snapshot", &snapshot) {

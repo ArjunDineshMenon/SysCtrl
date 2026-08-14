@@ -11,6 +11,11 @@ serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 anyhow = "1"
 sysinfo = "0.35"
+# Lightweight synchronous HTTP server for the Prometheus /metrics endpoint.
+# tiny_http is the right fit here: single endpoint, no routing needed, and
+# it is blocking by design — meaning it lives on its own std::thread rather
+# than inside the tokio runtime.
+tiny_http = "0.12"
 
 # Sensor-specific crates (add later):
 [build-dependencies]
