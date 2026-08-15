@@ -27,7 +27,9 @@ const METRICS_ADDR: &str = "127.0.0.1:9184";
 pub fn run_metrics_server(handle: tauri::AppHandle) {
     let server = match tiny_http::Server::http(METRICS_ADDR) {
         Ok(s) => {
-            eprintln!("[SysCtrl] Prometheus metrics server listening on http://{METRICS_ADDR}/metrics");
+            eprintln!(
+                "[SysCtrl] Prometheus metrics server listening on http://{METRICS_ADDR}/metrics"
+            );
             s
         }
         Err(e) => {
@@ -46,18 +48,18 @@ pub fn run_metrics_server(handle: tauri::AppHandle) {
             // Read the cached snapshot.  None means the first poll hasn't run yet.
             let body = {
                 let state = handle.state::<AppState>();
-                let guard = state.latest_snapshot.lock().unwrap_or_else(|e| e.into_inner());
+                let guard = state
+                    .latest_snapshot
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
                 match guard.as_ref() {
                     Some(snapshot) => format_metrics(snapshot),
                     None => String::new(), // Valid empty Prometheus response.
                 }
             };
 
-            let header = tiny_http::Header::from_bytes(
-                "Content-Type",
-                "text/plain; version=0.0.4",
-            )
-            .expect("static header is valid");
+            let header = tiny_http::Header::from_bytes("Content-Type", "text/plain; version=0.0.4")
+                .expect("static header is valid");
 
             let response = tiny_http::Response::from_string(body)
                 .with_status_code(200)
@@ -68,8 +70,7 @@ pub fn run_metrics_server(handle: tauri::AppHandle) {
             }
         } else {
             // Any other path → 404.
-            let response = tiny_http::Response::from_string("Not found\n")
-                .with_status_code(404);
+            let response = tiny_http::Response::from_string("Not found\n").with_status_code(404);
             if let Err(e) = request.respond(response) {
                 eprintln!("[SysCtrl] metrics: failed to send 404: {e}");
             }

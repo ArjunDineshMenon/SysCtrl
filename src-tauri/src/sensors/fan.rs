@@ -58,18 +58,53 @@ unsafe impl Sync for SysfsFanController {}
 /// hwmon `name` values that belong to a CPU thermal/fan chip.
 #[cfg(target_os = "linux")]
 const CPU_CHIP_NAMES: &[&str] = &[
-    "nct6775", "nct6776", "nct6779", "nct6791", "nct6792", "nct6793",
-    "nct6795", "nct6796", "nct6797", "nct6798",
-    "it87", "it8603", "it8613", "it8620", "it8622", "it8625",
-    "it8628", "it8655", "it8665", "it8686", "it8688",
-    "it8689", "it8695", "it8705", "it8712", "it8716",
-    "it8718", "it8720", "it8721", "it8726", "it8728",
-    "it8732", "it8771", "it8772", "it8781", "it8782",
-    "it8783", "it8786", "it8790",
+    "nct6775",
+    "nct6776",
+    "nct6779",
+    "nct6791",
+    "nct6792",
+    "nct6793",
+    "nct6795",
+    "nct6796",
+    "nct6797",
+    "nct6798",
+    "it87",
+    "it8603",
+    "it8613",
+    "it8620",
+    "it8622",
+    "it8625",
+    "it8628",
+    "it8655",
+    "it8665",
+    "it8686",
+    "it8688",
+    "it8689",
+    "it8695",
+    "it8705",
+    "it8712",
+    "it8716",
+    "it8718",
+    "it8720",
+    "it8721",
+    "it8726",
+    "it8728",
+    "it8732",
+    "it8771",
+    "it8772",
+    "it8781",
+    "it8782",
+    "it8783",
+    "it8786",
+    "it8790",
     "k10temp",
     "coretemp",
-    "w83627ehf", "w83627dhg", "w83667hg", "w83795g",
-    "f71882fg", "f71889fg",
+    "w83627ehf",
+    "w83627dhg",
+    "w83667hg",
+    "w83795g",
+    "f71882fg",
+    "f71889fg",
 ];
 
 /// Returns `true` if the hwmon `name` is a known CPU/motherboard super-I/O chip.
@@ -130,12 +165,7 @@ impl SysfsFanController {
                     for hwmon in hwmons.flatten() {
                         let hwmon_dir = hwmon.path();
                         let hwmon_name = read_hwmon_name(&hwmon_dir);
-                        Self::scan_hwmon_dir(
-                            &hwmon_dir,
-                            &hwmon_name,
-                            &mut gpu_counter,
-                            &mut fans,
-                        );
+                        Self::scan_hwmon_dir(&hwmon_dir, &hwmon_name, &mut gpu_counter, &mut fans);
                     }
                 }
             }
@@ -209,9 +239,7 @@ impl FanController for SysfsFanController {
             // Duty-cycle from pwmN (0-255 raw), converted to 0-100 %.
             let (percent, writable) = match &fan.pwm_path {
                 Some(p) => {
-                    let pct = read_u32(p).map(|raw| {
-                        ((raw as f32 / 255.0) * 100.0).round() as u8
-                    });
+                    let pct = read_u32(p).map(|raw| ((raw as f32 / 255.0) * 100.0).round() as u8);
                     (pct, true)
                 }
                 None => (None, false),
@@ -241,10 +269,9 @@ impl FanController for SysfsFanController {
             .find(|f| f.label == fan_label)
             .ok_or_else(|| anyhow::anyhow!("fan not found: {}", fan_label))?;
 
-        let pwm_path = fan
-            .pwm_path
-            .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("fan '{}' is not writable (no PWM control)", fan_label))?;
+        let pwm_path = fan.pwm_path.as_ref().ok_or_else(|| {
+            anyhow::anyhow!("fan '{}' is not writable (no PWM control)", fan_label)
+        })?;
 
         // Convert 0-100 % → 0-255 raw PWM value.
         let pwm_value = ((percent as f32 / 100.0) * 255.0).round() as u32;
@@ -314,7 +341,12 @@ fn parse_fan_index(name: &str) -> Option<u32> {
 ///  * If the hwmon dir lives under `/sys/class/drm/card*` → `"GPU fan N"`.
 ///  * Otherwise → `"Fan N (hwmon_name)"`.
 #[cfg(target_os = "linux")]
-fn build_label(hwmon_dir: &Path, hwmon_name: &str, fan_index: u32, gpu_counter: &mut u32) -> String {
+fn build_label(
+    hwmon_dir: &Path,
+    hwmon_name: &str,
+    fan_index: u32,
+    gpu_counter: &mut u32,
+) -> String {
     // Try the kernel-provided label first (fanN_label).
     let label_path = hwmon_dir.join(format!("fan{}_label", fan_index));
     if let Ok(raw) = fs::read_to_string(&label_path) {

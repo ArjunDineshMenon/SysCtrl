@@ -6,9 +6,9 @@ use crate::sensors::{GpuReading, GpuSensor};
 #[cfg(target_os = "linux")]
 use anyhow::{Context, Result};
 #[cfg(target_os = "linux")]
-use nvml_wrapper::Nvml;
-#[cfg(target_os = "linux")]
 use nvml_wrapper::enum_wrappers::device::TemperatureSensor;
+#[cfg(target_os = "linux")]
+use nvml_wrapper::Nvml;
 
 /// NVIDIA GPU sensor using NVML (NVIDIA Management Library).
 /// Each instance wraps a single GPU device and caches its name at probe time.
@@ -70,10 +70,7 @@ impl GpuSensor for NvidiaGpuSensor {
             .context("failed to get device by index")?;
 
         // GPU utilization (percentage) — degrade to None on failure.
-        let usage_percent = device
-            .utilization_rates()
-            .ok()
-            .map(|u| u.gpu as f32);
+        let usage_percent = device.utilization_rates().ok().map(|u| u.gpu as f32);
 
         // GPU temperature (Celsius) — degrade to None on failure.
         let temp_celsius = device

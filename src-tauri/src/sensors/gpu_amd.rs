@@ -84,10 +84,7 @@ impl AmdGpuSensor {
         for part in stdout.split(',') {
             let part = part.trim();
             if part.starts_with("gpu ") {
-                let pct_str = part
-                    .strip_prefix("gpu ")?
-                    .strip_suffix('%')?
-                    .trim();
+                let pct_str = part.strip_prefix("gpu ")?.strip_suffix('%')?.trim();
                 return pct_str.parse::<f32>().ok();
             }
         }
@@ -145,7 +142,9 @@ impl AmdGpuSensor {
             .ok()
             .map(|s| s.trim().to_string());
         match device_id.as_deref() {
-            Some(id) => AMD_APU_DEVICE_IDS.iter().any(|d| d.eq_ignore_ascii_case(id)),
+            Some(id) => AMD_APU_DEVICE_IDS
+                .iter()
+                .any(|d| d.eq_ignore_ascii_case(id)),
             None => false,
         }
     }
@@ -156,14 +155,10 @@ impl AmdGpuSensor {
 #[cfg(target_os = "linux")]
 const AMD_APU_DEVICE_IDS: &[&str] = &[
     // Rembrandt (Ryzen 6000, e.g. 680M)
-    "0x1681", "0x1682",
-    // Phoenix / Phoenix2 (Ryzen 7000/8000 mobile, e.g. 780M)
-    "0x15bf", "0x15c8", "0x15d8",
-    // Cezanne / Renoir / Lucienne (Ryzen 5000/4000)
-    "0x1638", "0x164c", "0x164e", "0x1636",
-    // Van Gogh (Steam Deck)
-    "0x163f",
-    // Strix Point (Ryzen AI 300, e.g. 890M)
+    "0x1681", "0x1682", // Phoenix / Phoenix2 (Ryzen 7000/8000 mobile, e.g. 780M)
+    "0x15bf", "0x15c8", "0x15d8", // Cezanne / Renoir / Lucienne (Ryzen 5000/4000)
+    "0x1638", "0x164c", "0x164e", "0x1636", // Van Gogh (Steam Deck)
+    "0x163f", // Strix Point (Ryzen AI 300, e.g. 890M)
     "0x150e",
 ];
 

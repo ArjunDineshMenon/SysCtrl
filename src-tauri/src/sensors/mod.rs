@@ -1,17 +1,17 @@
 #[cfg(target_os = "linux")]
 mod cpu;
 #[cfg(target_os = "linux")]
-mod gpu_nvidia;
-#[cfg(target_os = "linux")]
-mod gpu_amd;
-#[cfg(target_os = "linux")]
-mod gpu_intel;
-#[cfg(target_os = "linux")]
-mod gpu_apple;
+mod disk;
 #[cfg(target_os = "linux")]
 mod fan;
 #[cfg(target_os = "linux")]
-mod disk;
+mod gpu_amd;
+#[cfg(target_os = "linux")]
+mod gpu_apple;
+#[cfg(target_os = "linux")]
+mod gpu_intel;
+#[cfg(target_os = "linux")]
+mod gpu_nvidia;
 
 // Mock backends (compiled on all platforms — no cfg gate).
 pub mod mock;
@@ -110,13 +110,15 @@ pub fn read_ram() -> RamReading {
 
     let contents = match fs::read_to_string("/proc/meminfo") {
         Ok(c) => c,
-        Err(_) => return RamReading {
-            used_mb: 0,
-            total_mb: 0,
-            percent: 0.0,
-            model,
-            speed_mhz,
-        },
+        Err(_) => {
+            return RamReading {
+                used_mb: 0,
+                total_mb: 0,
+                percent: 0.0,
+                model,
+                speed_mhz,
+            }
+        }
     };
 
     let mut total_kb: u64 = 0;
@@ -199,7 +201,11 @@ fn read_ram_metadata() -> (Option<String>, Option<u32>) {
         }
         if speed.is_none() {
             if let Some(rest) = line.strip_prefix("Speed:") {
-                let v = rest.trim().trim_end_matches("MT/s").trim_end_matches("MHz").trim();
+                let v = rest
+                    .trim()
+                    .trim_end_matches("MT/s")
+                    .trim_end_matches("MHz")
+                    .trim();
                 if let Ok(n) = v.parse::<u32>() {
                     speed = Some(n);
                 }
@@ -345,5 +351,10 @@ pub fn detect_backends() -> DetectedBackends {
     #[cfg(not(target_os = "linux"))]
     let disks = Box::new(NoopDiskSensor) as Box<dyn DiskSensor>;
 
-    DetectedBackends { cpu, gpus, fan, disks }
+    DetectedBackends {
+        cpu,
+        gpus,
+        fan,
+        disks,
+    }
 }

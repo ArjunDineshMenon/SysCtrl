@@ -44,9 +44,9 @@ impl LinuxCpuSensor {
             };
 
             let priority = match name.as_str() {
-                "k10temp" => 0,      // AMD Ryzen (Zen) - highest priority
-                "coretemp" => 1,     // Intel
-                "zenpower" => 2,     // AMD fallback (older)
+                "k10temp" => 0,                                 // AMD Ryzen (Zen) - highest priority
+                "coretemp" => 1,                                // Intel
+                "zenpower" => 2,                                // AMD fallback (older)
                 n if n == "macsmc" || n.contains("apple") => 3, // Apple Silicon / Asahi
                 _ => continue,
             };
@@ -59,7 +59,10 @@ impl LinuxCpuSensor {
 
     /// Read CPU temperature from the cached hwmon path.
     fn read_temp_celsius(&self) -> Option<f32> {
-        let hwmon_dir = self.hwmon_path.get_or_init(Self::find_cpu_temp_hwmon).as_ref()?;
+        let hwmon_dir = self
+            .hwmon_path
+            .get_or_init(Self::find_cpu_temp_hwmon)
+            .as_ref()?;
 
         // Read all temp*_input and temp*_label files
         let mut temp_inputs: Vec<(Option<String>, f32)> = Vec::new();
@@ -71,7 +74,9 @@ impl LinuxCpuSensor {
                 let input_path = entry.path();
                 let label_path = hwmon_dir.join(format!("temp{}_label", num));
 
-                let label = fs::read_to_string(&label_path).ok().map(|s| s.trim().to_string());
+                let label = fs::read_to_string(&label_path)
+                    .ok()
+                    .map(|s| s.trim().to_string());
                 // If this particular temp input is unreadable or unparseable,
                 // skip it rather than aborting the whole function.
                 let temp_celsius = match fs::read_to_string(&input_path) {
@@ -162,8 +167,7 @@ impl LinuxCpuSensor {
     /// Parse the first "cpu " aggregate line from /proc/stat.
     /// Returns (total_jiffies, idle_jiffies).
     fn read_cpu_stat() -> Result<CpuStatSample> {
-        let content = fs::read_to_string("/proc/stat")
-            .context("failed to read /proc/stat")?;
+        let content = fs::read_to_string("/proc/stat").context("failed to read /proc/stat")?;
 
         for line in content.lines() {
             if let Some(rest) = line.strip_prefix("cpu ") {

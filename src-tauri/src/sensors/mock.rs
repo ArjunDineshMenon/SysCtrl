@@ -239,7 +239,7 @@ pub fn mock_backends() -> DetectedBackends {
             gpu_name: "Mock AMD RX 7900 XTX",
             peak_usage: 50.0,
             vram_total_mb: 20_480, // 20 GB
-            phase: 10.0, // offset so it doesn't mirror GPU 0 exactly
+            phase: 10.0,           // offset so it doesn't mirror GPU 0 exactly
             is_integrated: false,
         }),
     ];
@@ -248,5 +248,10 @@ pub fn mock_backends() -> DetectedBackends {
 
     let disks = Box::new(MockDiskSensor) as Box<dyn DiskSensor>;
 
-    DetectedBackends { cpu, gpus, fan, disks }
+    DetectedBackends {
+        cpu,
+        gpus,
+        fan,
+        disks,
+    }
 }

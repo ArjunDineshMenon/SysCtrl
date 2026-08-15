@@ -79,23 +79,25 @@ impl IntelGpuSensor {
     /// Read GPU usage via intel_gpu_top JSON output.
     /// Returns None if intel_gpu_top is not available, permission denied, or parsing fails.
     fn read_usage_via_intel_gpu_top() -> Option<f32> {
-    let output = Command::new("intel_gpu_top")
-        .args(["-J", "-s", "1000", "-o", "-"])
-        .output()
-        .ok()?;
+        let output = Command::new("intel_gpu_top")
+            .args(["-J", "-s", "1000", "-o", "-"])
+            .output()
+            .ok()?;
 
-    if !output.status.success() {
-        return None;
-    }
+        if !output.status.success() {
+            return None;
+        }
 
-    let stdout = String::from_utf8(output.stdout).ok()?;
-    let parsed: IntelGpuTopOutput = serde_json::from_str(&stdout).ok()?;
+        let stdout = String::from_utf8(output.stdout).ok()?;
+        let parsed: IntelGpuTopOutput = serde_json::from_str(&stdout).ok()?;
 
-    // Look for the render/3D engine first, fall back to first engine found
-    parsed.engines.iter()
-        .find(|e| e.class == "Render/3D" || e.name.contains("Render"))
-        .map(|e| e.busy as f32)
-        .or_else(|| parsed.engines.first().map(|e| e.busy as f32))
+        // Look for the render/3D engine first, fall back to first engine found
+        parsed
+            .engines
+            .iter()
+            .find(|e| e.class == "Render/3D" || e.name.contains("Render"))
+            .map(|e| e.busy as f32)
+            .or_else(|| parsed.engines.first().map(|e| e.busy as f32))
     }
 
     /// Read GPU clock (MHz) from intel_gpu_top JSON "frequency" field.
@@ -197,7 +199,8 @@ fn find_hwmon_dir(device_path: &Path) -> Option<PathBuf> {
 /// Priority: device/product_name -> parse device/uevent for PCI_ID -> fallback "Intel Graphics (cardN)"
 fn get_device_name(device_path: &Path, card_name: &str) -> String {
     // Try product_name first (available on some newer kernels)
-    if let Some(product_name) = IntelGpuSensor::read_sysfs_string(&device_path.join("product_name")) {
+    if let Some(product_name) = IntelGpuSensor::read_sysfs_string(&device_path.join("product_name"))
+    {
         if !product_name.is_empty() {
             return product_name;
         }

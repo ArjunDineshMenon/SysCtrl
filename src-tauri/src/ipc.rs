@@ -149,7 +149,13 @@ fn collect_snapshot(backends: &sensors::DetectedBackends) -> SystemSnapshot {
     // RAM
     let ram = sensors::read_ram();
 
-    SystemSnapshot { cpu, gpus, fans, ram, disks }
+    SystemSnapshot {
+        cpu,
+        gpus,
+        fans,
+        ram,
+        disks,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -170,7 +176,10 @@ fn check_alerts(handle: &AppHandle, snapshot: &SystemSnapshot) {
     // ── Read thresholds (short critical section) ──────────────────────────
     let thresholds = {
         let state = handle.state::<AppState>();
-        let guard = state.alert_thresholds.lock().unwrap_or_else(|e| e.into_inner());
+        let guard = state
+            .alert_thresholds
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         guard.clone()
     };
 
@@ -384,7 +393,10 @@ pub fn start_polling_loop(app: &AppHandle) {
             // This write is outside every other lock, so there is no deadlock risk.
             {
                 let state = handle.state::<AppState>();
-                let mut cached = state.latest_snapshot.lock().unwrap_or_else(|e| e.into_inner());
+                let mut cached = state
+                    .latest_snapshot
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
                 *cached = Some(snapshot.clone());
             }
 

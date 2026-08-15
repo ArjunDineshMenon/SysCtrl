@@ -44,10 +44,7 @@ impl DiskSensor for SysinfoDiskSensor {
             let dev_path = disk.name().to_string_lossy().to_string();
             let device = dev_path.trim_start_matches("/dev/").to_string();
 
-            let mount = disk
-                .mount_point()
-                .to_string_lossy()
-                .to_string();
+            let mount = disk.mount_point().to_string_lossy().to_string();
 
             // Model isn't directly available from sysinfo; we read it from sysfs
             // via the base device name when possible.

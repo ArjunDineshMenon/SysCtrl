@@ -82,8 +82,7 @@ impl AppleGpuSensor {
     /// Asahi driver has added this in some kernel versions but it's not
     /// universally available yet. Return None if absent — best-effort only.
     fn read_usage(&self) -> Option<f32> {
-        Self::read_sysfs_u64(&self.device_path.join("gpu_busy_percent"))
-            .map(|v| v as f32)
+        Self::read_sysfs_u64(&self.device_path.join("gpu_busy_percent")).map(|v| v as f32)
     }
 
     /// Read GPU temperature from macsmc-hwmon.
