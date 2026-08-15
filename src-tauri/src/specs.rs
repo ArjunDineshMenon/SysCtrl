@@ -223,10 +223,8 @@ fn cpu_logical_threads() -> Option<u32> {
 /// Base (minimum) clock in MHz.
 /// File: /sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_min_freq — value is in kHz.
 fn cpu_base_clock_mhz() -> Option<u32> {
-    let content = fs::read_to_string(
-        "/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_min_freq",
-    )
-    .ok()?;
+    let content =
+        fs::read_to_string("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_min_freq").ok()?;
     let khz: u64 = content.trim().parse().ok()?;
     Some((khz / 1_000) as u32) // kHz → MHz
 }
@@ -234,10 +232,8 @@ fn cpu_base_clock_mhz() -> Option<u32> {
 /// Maximum clock in MHz.
 /// File: /sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq — value is in kHz.
 fn cpu_max_clock_mhz() -> Option<u32> {
-    let content = fs::read_to_string(
-        "/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq",
-    )
-    .ok()?;
+    let content =
+        fs::read_to_string("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq").ok()?;
     let khz: u64 = content.trim().parse().ok()?;
     Some((khz / 1_000) as u32) // kHz → MHz
 }
@@ -245,8 +241,7 @@ fn cpu_max_clock_mhz() -> Option<u32> {
 /// L3 cache size in MB.
 /// File: /sys/devices/system/cpu/cpu0/cache/index3/size — format "8192K".
 fn cpu_l3_cache_mb() -> Option<f32> {
-    let content =
-        fs::read_to_string("/sys/devices/system/cpu/cpu0/cache/index3/size").ok()?;
+    let content = fs::read_to_string("/sys/devices/system/cpu/cpu0/cache/index3/size").ok()?;
     let s = content.trim();
     if let Some(kb_str) = s.strip_suffix('K').or_else(|| s.strip_suffix('k')) {
         let kb: f32 = kb_str.parse().ok()?;
@@ -267,14 +262,10 @@ fn cpu_l3_cache_mb() -> Option<f32> {
 /// Known AMD APU (integrated) PCI device IDs — kept in sync with gpu_amd.rs.
 const AMD_APU_DEVICE_IDS: &[&str] = &[
     // Rembrandt (Ryzen 6000, 680M)
-    "0x1681", "0x1682",
-    // Phoenix / Phoenix2 (Ryzen 7000/8000 mobile, 780M)
-    "0x15bf", "0x15c8", "0x15d8",
-    // Cezanne / Renoir / Lucienne (Ryzen 5000/4000)
-    "0x1638", "0x164c", "0x164e", "0x1636",
-    // Van Gogh (Steam Deck)
-    "0x163f",
-    // Strix Point (Ryzen AI 300, 890M)
+    "0x1681", "0x1682", // Phoenix / Phoenix2 (Ryzen 7000/8000 mobile, 780M)
+    "0x15bf", "0x15c8", "0x15d8", // Cezanne / Renoir / Lucienne (Ryzen 5000/4000)
+    "0x1638", "0x164c", "0x164e", "0x1636", // Van Gogh (Steam Deck)
+    "0x163f", // Strix Point (Ryzen AI 300, 890M)
     "0x150e",
 ];
 
@@ -328,11 +319,7 @@ fn read_gpu_specs() -> Vec<GpuSpec> {
 
 // --- AMD ---
 
-fn gpu_spec_amd(
-    _card_path: &Path,
-    device_path: &Path,
-    card_name: &str,
-) -> Option<GpuSpec> {
+fn gpu_spec_amd(_card_path: &Path, device_path: &Path, card_name: &str) -> Option<GpuSpec> {
     let name = gpu_name_amd(device_path, card_name);
 
     // Integrated detection via known APU device IDs.
@@ -341,25 +328,27 @@ fn gpu_spec_amd(
         .map(|s| s.trim().to_string());
     let is_integrated = device_id
         .as_deref()
-        .map(|id| AMD_APU_DEVICE_IDS.iter().any(|d| d.eq_ignore_ascii_case(id)))
+        .map(|id| {
+            AMD_APU_DEVICE_IDS
+                .iter()
+                .any(|d| d.eq_ignore_ascii_case(id))
+        })
         .unwrap_or(false);
 
     // VRAM total (bytes → MB).
-    let vram_total_mb =
-        fs::read_to_string(device_path.join("mem_info_vram_total"))
-            .ok()
-            .and_then(|s| s.trim().parse::<u64>().ok())
-            .map(|b| (b / 1024 / 1024) as u32);
+    let vram_total_mb = fs::read_to_string(device_path.join("mem_info_vram_total"))
+        .ok()
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .map(|b| (b / 1024 / 1024) as u32);
 
     // VRAM type — best effort (None for now; would require PCI lookup table).
     let vram_type: Option<String> = None;
 
     // Driver version.
-    let driver_version =
-        fs::read_to_string("/sys/module/amdgpu/version")
-            .ok()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
+    let driver_version = fs::read_to_string("/sys/module/amdgpu/version")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
 
     // Max clock: parse pp_dpm_sclk and take the highest MHz value.
     // IMPORTANT: values in pp_dpm_sclk are ALREADY in MHz — do not convert.
@@ -388,10 +377,7 @@ fn amd_max_sclk_mhz(device_path: &Path) -> Option<u32> {
         if let Some(colon_pos) = line.find(':') {
             let rest = line[colon_pos + 1..].trim();
             // rest is like "200Mhz" or "2200MHz"
-            let digits: String = rest
-                .chars()
-                .take_while(|c| c.is_ascii_digit())
-                .collect();
+            let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
             if let Ok(mhz) = digits.parse::<u32>() {
                 if mhz > max_mhz {
                     max_mhz = mhz;
@@ -400,7 +386,11 @@ fn amd_max_sclk_mhz(device_path: &Path) -> Option<u32> {
             }
         }
     }
-    if found { Some(max_mhz) } else { None }
+    if found {
+        Some(max_mhz)
+    } else {
+        None
+    }
 }
 
 fn gpu_name_amd(device_path: &Path, card_name: &str) -> String {
@@ -568,9 +558,7 @@ fn ram_from_dmidecode() -> (Option<String>, Option<u32>, Option<u32>, Option<u32
     parse_dmidecode_memory(&text)
 }
 
-fn parse_dmidecode_memory(
-    text: &str,
-) -> (Option<String>, Option<u32>, Option<u32>, Option<u32>) {
+fn parse_dmidecode_memory(text: &str) -> (Option<String>, Option<u32>, Option<u32>, Option<u32>) {
     let mut ram_type: Option<String> = None;
     let mut speed_mhz: Option<u32> = None;
     let mut slots_used: u32 = 0;
@@ -650,8 +638,16 @@ fn parse_dmidecode_memory(
         }
     }
 
-    let slots_used_opt = if slots_total > 0 { Some(slots_used) } else { None };
-    let slots_total_opt = if slots_total > 0 { Some(slots_total) } else { None };
+    let slots_used_opt = if slots_total > 0 {
+        Some(slots_used)
+    } else {
+        None
+    };
+    let slots_total_opt = if slots_total > 0 {
+        Some(slots_total)
+    } else {
+        None
+    };
 
     (ram_type, speed_mhz, slots_used_opt, slots_total_opt)
 }
