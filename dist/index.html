@@ -955,6 +955,111 @@
     .notif-status.pending {
       color: var(--text-muted);
     }
+
+    /* ================================================================
+       PROCESS TABLE
+    ================================================================ */
+    #view-processes .proc-toolbar {
+      display: flex;
+      align-items: center;
+      gap: clamp(8px, 1.2vw, 14px);
+      margin-bottom: clamp(10px, 1.5vw, 16px);
+    }
+
+    .proc-search {
+      flex: 1;
+      max-width: 340px;
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      color: var(--text-primary);
+      font-size: clamp(0.8rem, 1.1vw, 0.92rem);
+      padding: clamp(6px, 0.9vw, 9px) clamp(10px, 1.4vw, 14px);
+      outline: none;
+      box-shadow: var(--shadow-inset-dark), var(--shadow-inset-light);
+      transition: border-color 0.15s ease;
+    }
+    .proc-search:focus {
+      border-color: var(--border-strong);
+    }
+    .proc-search::placeholder { color: var(--text-muted); }
+
+    .proc-count {
+      font-size: clamp(0.72rem, 0.95vw, 0.84rem);
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    .proc-table-wrap {
+      overflow-x: auto;
+      border-radius: 14px;
+      box-shadow: var(--shadow-dark), var(--shadow-light);
+      border: 1px solid var(--border);
+    }
+
+    .proc-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: clamp(0.75rem, 1.05vw, 0.88rem);
+    }
+
+    .proc-table thead tr {
+      background: var(--surface-2);
+      border-bottom: 1px solid var(--border-strong);
+    }
+
+    .proc-table th {
+      padding: clamp(7px, 1.1vw, 10px) clamp(8px, 1.2vw, 14px);
+      text-align: left;
+      font-size: clamp(0.68rem, 0.9vw, 0.8rem);
+      font-weight: 700;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      cursor: pointer;
+      white-space: nowrap;
+      user-select: none;
+      transition: color 0.12s ease;
+    }
+    .proc-table th:hover { color: var(--text-secondary); }
+    .proc-table th.sort-active { color: var(--accent); }
+    .proc-table th .sort-arrow { margin-left: 4px; opacity: 0.7; }
+
+    .proc-table tbody tr {
+      border-bottom: 1px solid rgba(58, 69, 85, 0.5);
+      transition: background 0.1s ease;
+    }
+    .proc-table tbody tr:last-child { border-bottom: none; }
+    .proc-table tbody tr:hover { background: var(--surface-1); }
+    .proc-table tbody tr:nth-child(even) { background: rgba(38, 45, 56, 0.35); }
+    .proc-table tbody tr:nth-child(even):hover { background: var(--surface-1); }
+
+    .proc-table td {
+      padding: clamp(5px, 0.85vw, 8px) clamp(8px, 1.2vw, 14px);
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+    .proc-table td.proc-pid    { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+    .proc-table td.proc-name   { color: var(--text-primary); font-weight: 600; max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+    .proc-table td.proc-cpu    { font-variant-numeric: tabular-nums; font-weight: 600; }
+    .proc-table td.proc-mem    { font-variant-numeric: tabular-nums; }
+    .proc-table td.proc-state  { }
+    .proc-table td.proc-user   { color: var(--text-muted); }
+
+    .proc-cpu-high { color: var(--text-danger); }
+    .proc-cpu-mid  { color: var(--text-warning); }
+    .proc-cpu-low  { color: var(--text-success); }
+
+    .proc-state-running { color: var(--text-success); font-weight: 600; }
+    .proc-state-zombie  { color: var(--text-danger); }
+    .proc-state-unint   { color: var(--text-warning); }
+
+    .proc-empty {
+      padding: clamp(18px, 2.5vw, 28px);
+      text-align: center;
+      color: var(--text-muted);
+      font-size: clamp(0.78rem, 1vw, 0.9rem);
+    }
   </style>
 </head>
 <body>
@@ -970,6 +1075,7 @@
           <div class="nav-item active" id="nav-specs" data-view="specs"><i>🖥️</i><span>Specifications</span></div>
           <div class="nav-item" id="nav-overview" data-view="overview"><i>📋</i><span>Overview</span></div>
           <div class="nav-item" id="nav-graphs" data-view="graphs"><i>📈</i><span>Graphs</span></div>
+          <div class="nav-item" id="nav-processes" data-view="processes"><i>🔬</i><span>Processes</span></div>
         </div>
         <div class="nav-section">
           <div class="nav-section-label">Control</div>
@@ -1246,6 +1352,41 @@
 
         </div>
       </div>
+
+        <!-- ============ PROCESSES VIEW ============ -->
+        <div class="view" id="view-processes">
+          <div class="section">
+            <div class="section-title"><i>🔬</i> Running Processes</div>
+            <div class="proc-toolbar">
+              <input
+                type="text"
+                id="proc-search"
+                class="proc-search"
+                placeholder="Filter by name…"
+                autocomplete="off"
+              >
+              <span class="proc-count" id="proc-count"></span>
+            </div>
+            <div class="proc-table-wrap">
+              <table class="proc-table" id="proc-table">
+                <thead>
+                  <tr>
+                    <th id="ph-pid"   data-col="pid">PID</th>
+                    <th id="ph-name"  data-col="name">Name</th>
+                    <th id="ph-user"  data-col="user">User</th>
+                    <th id="ph-cpu"   data-col="cpu_percent" class="sort-active">CPU %<span class="sort-arrow">▼</span></th>
+                    <th id="ph-mem"   data-col="memory_mb">Memory (MB)</th>
+                    <th id="ph-state" data-col="state">State</th>
+                  </tr>
+                </thead>
+                <tbody id="proc-tbody">
+                  <tr><td colspan="6" class="proc-empty">Loading…</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
     </main>
   </div>
 
@@ -1999,13 +2140,17 @@
     // Navigation
     // ---------------------------------------------------------------------
     var VIEW_META = {
-      specs:    { title: 'Specifications',      sub: 'Static hardware information'    },
-      overview: { title: 'System Overview',     sub: 'Real-time hardware metrics'     },
-      graphs:   { title: 'Graphs',              sub: 'Historical trends'              },
-      alerts:   { title: 'Alert Thresholds',    sub: 'Desktop notification settings'  },
+      specs:     { title: 'Specifications',      sub: 'Static hardware information'    },
+      overview:  { title: 'System Overview',     sub: 'Real-time hardware metrics'     },
+      graphs:    { title: 'Graphs',              sub: 'Historical trends'              },
+      alerts:    { title: 'Alert Thresholds',    sub: 'Desktop notification settings'  },
+      processes: { title: 'Processes',           sub: 'Running processes — read-only'  },
     };
 
     function setView(v) {
+      // Stop any active process-list polling when navigating away.
+      if (v !== 'processes') stopProcessPolling();
+
       document.querySelectorAll('.nav-item[data-view]').forEach(function (n) {
         n.classList.toggle('active', n.getAttribute('data-view') === v);
       });
@@ -2013,11 +2158,14 @@
       document.getElementById('view-overview').classList.toggle('active', v === 'overview');
       document.getElementById('view-graphs').classList.toggle('active', v === 'graphs');
       document.getElementById('view-alerts').classList.toggle('active', v === 'alerts');
+      document.getElementById('view-processes').classList.toggle('active', v === 'processes');
       var meta = VIEW_META[v] || VIEW_META.specs;
       setText(document.getElementById('view-title'), meta.title);
       setText(document.getElementById('view-sub'), meta.sub);
       if (v === 'graphs') renderMetricCards();
       if (v === 'alerts') initAlertsPage();
+      // Start polling when navigating TO the processes page.
+      if (v === 'processes') startProcessPolling();
     }
 
     document.querySelectorAll('.nav-item[data-view]').forEach(function (n) {
@@ -2106,6 +2254,180 @@
           console.error('[SysCtrl] listen failed:', err);
         }
       })();
+    }
+
+    // ---------------------------------------------------------------------
+    // Processes page — on-demand polling, sort, search
+    // ---------------------------------------------------------------------
+    var procData = [];          // last fetched raw list
+    var procSort = { col: 'cpu_percent', dir: -1 }; // dir: -1=desc, 1=asc
+    var procFilter = '';        // current search string
+    var procIntervalId = null;  // setInterval handle
+    var procSearchInited = false;
+
+    function startProcessPolling() {
+      if (!tauriInvoke) return;
+      // Prevent double-polling: clear any existing interval before starting a new one.
+      stopProcessPolling();
+      fetchProcessList();  // immediate first fetch
+      procIntervalId = setInterval(fetchProcessList, 2000);
+      initProcSearch();
+    }
+
+    function stopProcessPolling() {
+      if (procIntervalId !== null) {
+        clearInterval(procIntervalId);
+        procIntervalId = null;
+      }
+    }
+
+    function fetchProcessList() {
+      if (!tauriInvoke) return;
+      (async function () {
+        try {
+          var list = await tauriInvoke('get_process_list');
+          procData = list || [];
+          renderProcessTable();
+        } catch (err) {
+          console.error('[SysCtrl] get_process_list failed:', err);
+          var tbody = document.getElementById('proc-tbody');
+          if (tbody) tbody.innerHTML = '<tr><td colspan="6" class="proc-empty">No process data available</td></tr>';
+        }
+      })();
+    }
+
+    function initProcSearch() {
+      if (procSearchInited) return;
+      procSearchInited = true;
+      var input = document.getElementById('proc-search');
+      if (input) {
+        input.value = procFilter;
+        input.addEventListener('input', function () {
+          procFilter = input.value;
+          renderProcessTable();
+        });
+      }
+      // Wire up column header sort clicks.
+      document.querySelectorAll('.proc-table th[data-col]').forEach(function (th) {
+        th.addEventListener('click', function () {
+          var col = th.getAttribute('data-col');
+          if (procSort.col === col) {
+            procSort.dir *= -1; // toggle direction
+          } else {
+            procSort.col = col;
+            // Default: numbers descending, strings ascending.
+            procSort.dir = (col === 'cpu_percent' || col === 'memory_mb' || col === 'pid') ? -1 : 1;
+          }
+          renderProcessTable();
+        });
+      });
+    }
+
+    function renderProcessTable() {
+      var tbody = document.getElementById('proc-tbody');
+      var countEl = document.getElementById('proc-count');
+      if (!tbody) return;
+
+      // 1. Filter
+      var q = procFilter.toLowerCase();
+      var filtered = q
+        ? procData.filter(function (p) { return p.name.toLowerCase().indexOf(q) !== -1; })
+        : procData.slice();
+
+      // 2. Update count display
+      if (countEl) {
+        countEl.textContent = filtered.length + ' / ' + procData.length + ' processes';
+      }
+
+      // 3. Sort — preserve current sort/direction across refreshes
+      var col = procSort.col;
+      var dir = procSort.dir;
+      filtered.sort(function (a, b) {
+        var va = a[col], vb = b[col];
+        // Treat null/undefined as lowest value
+        if (va == null && vb == null) return 0;
+        if (va == null) return 1;
+        if (vb == null) return -1;
+        if (typeof va === 'string') return dir * va.localeCompare(vb);
+        return dir * (va - vb);
+      });
+
+      // 4. Update sort-active header highlight
+      document.querySelectorAll('.proc-table th[data-col]').forEach(function (th) {
+        var isActive = th.getAttribute('data-col') === col;
+        th.classList.toggle('sort-active', isActive);
+        var arrow = th.querySelector('.sort-arrow');
+        if (isActive) {
+          if (!arrow) {
+            arrow = document.createElement('span');
+            arrow.className = 'sort-arrow';
+            th.appendChild(arrow);
+          }
+          arrow.textContent = dir === -1 ? '\u25BC' : '\u25B2'; // ▼ or ▲
+        } else {
+          if (arrow) arrow.textContent = '';
+        }
+      });
+
+      // 5. Render rows
+      if (filtered.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" class="proc-empty">' +
+          (q ? 'No processes match \u201C' + q + '\u201D' : 'No processes found') +
+          '</td></tr>';
+        return;
+      }
+
+      // Build fragment for performance (one DOM flush instead of N)
+      var frag = document.createDocumentFragment();
+      filtered.forEach(function (p) {
+        var tr = document.createElement('tr');
+
+        // PID
+        var tdPid = document.createElement('td');
+        tdPid.className = 'proc-pid'; tdPid.textContent = p.pid;
+        tr.appendChild(tdPid);
+
+        // Name
+        var tdName = document.createElement('td');
+        tdName.className = 'proc-name'; tdName.textContent = p.name; tdName.title = p.name;
+        tr.appendChild(tdName);
+
+        // User
+        var tdUser = document.createElement('td');
+        tdUser.className = 'proc-user'; tdUser.textContent = p.user != null ? p.user : '\u2014';
+        tr.appendChild(tdUser);
+
+        // CPU %
+        var tdCpu = document.createElement('td');
+        tdCpu.className = 'proc-cpu';
+        tdCpu.textContent = p.cpu_percent.toFixed(1) + '%';
+        if (p.cpu_percent >= 50) tdCpu.classList.add('proc-cpu-high');
+        else if (p.cpu_percent >= 10) tdCpu.classList.add('proc-cpu-mid');
+        else if (p.cpu_percent > 0.1) tdCpu.classList.add('proc-cpu-low');
+        tr.appendChild(tdCpu);
+
+        // Memory MB
+        var tdMem = document.createElement('td');
+        tdMem.className = 'proc-mem';
+        tdMem.textContent = p.memory_mb >= 1024
+          ? (p.memory_mb / 1024).toFixed(1) + ' GB'
+          : p.memory_mb.toFixed(1) + ' MB';
+        tr.appendChild(tdMem);
+
+        // State
+        var tdState = document.createElement('td');
+        tdState.className = 'proc-state';
+        tdState.textContent = p.state;
+        if (p.state === 'Running')            tdState.classList.add('proc-state-running');
+        else if (p.state === 'Zombie')         tdState.classList.add('proc-state-zombie');
+        else if (p.state === 'Uninterruptible') tdState.classList.add('proc-state-unint');
+        tr.appendChild(tdState);
+
+        frag.appendChild(tr);
+      });
+
+      tbody.innerHTML = '';
+      tbody.appendChild(frag);
     }
 
     // ---------------------------------------------------------------------

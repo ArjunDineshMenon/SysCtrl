@@ -12,6 +12,8 @@ mod gpu_apple;
 mod gpu_intel;
 #[cfg(target_os = "linux")]
 mod gpu_nvidia;
+#[cfg(target_os = "linux")]
+pub mod process;
 
 // Mock backends (compiled on all platforms — no cfg gate).
 pub mod mock;
@@ -87,6 +89,16 @@ pub struct DiskReading {
     pub read_rate_mbps: Option<f32>,
     /// Sustained write throughput in MB/s (best-effort, may be None).
     pub write_rate_mbps: Option<f32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProcessReading {
+    pub pid: u32,
+    pub name: String,
+    pub user: Option<String>,
+    pub cpu_percent: f32,
+    pub memory_mb: f32,
+    pub state: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

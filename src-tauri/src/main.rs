@@ -7,6 +7,7 @@ mod sensors;
 mod specs;
 
 use ipc::AppState;
+use std::collections::HashMap;
 use std::sync::Mutex;
 use tauri::Manager;
 
@@ -27,6 +28,7 @@ fn main() {
         alert_thresholds: Mutex::new(ipc::AlertThresholds::default()),
         alert_states: Mutex::new(ipc::AlertStates::default()),
         latest_snapshot: Mutex::new(None),
+        process_cpu_state: Mutex::new(HashMap::new()),
     };
 
     tauri::Builder::default()
@@ -39,6 +41,7 @@ fn main() {
             ipc::set_fan_speed,
             ipc::get_alert_thresholds,
             ipc::set_alert_thresholds,
+            ipc::get_process_list,
         ])
         .setup(|app| {
             // Start the 1 Hz background loop that pushes snapshots to all

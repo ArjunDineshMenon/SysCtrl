@@ -18,11 +18,12 @@
 // threshold) and resets when the value drops back below threshold.
 
 use crate::host;
-use crate::sensors::{self, CpuReading, SystemSnapshot};
+use crate::sensors::{self, CpuReading, ProcessReading, SystemSnapshot};
 use crate::specs;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_notification::NotificationExt;
 
@@ -103,6 +104,13 @@ pub struct AppState {
     /// first poll cycle completes — the HTTP handler returns an empty 200 in
     /// that case rather than panicking.
     pub latest_snapshot: Mutex<Option<SystemSnapshot>>,
+    /// Per-PID CPU tick tracking for the process list feature.
+    ///
+    /// Maps pid → (previous_total_ticks, previous_wall_time).  Used to compute
+    /// per-process CPU% via a tick delta between successive get_process_list calls.
+    /// Entries for exited PIDs are pruned after each scan.  Follows the exact
+    /// same Mutex-in-AppState pattern used for AlertStates above.
+    pub process_cpu_state: Mutex<HashMap<u32, (u64, Instant)>>,
 }
 
 // ---------------------------------------------------------------------------
@@ -355,6 +363,39 @@ pub async fn set_alert_thresholds(
     let mut guard = state.alert_thresholds.lock().map_err(|e| e.to_string())?;
     *guard = thresholds;
     Ok(())
+}
+
+/// Return the current list of running processes, sorted by CPU% descending.
+///
+/// This is an ON-DEMAND command — it is NOT called by the background 1 Hz
+/// polling loop. The frontend polls this every 2 seconds only while the
+/// Processes page is visible, and stops polling when the user navigates away.
+/// This avoids the cost of enumerating every /proc entry every second when
+/// the user isn’t looking at the process list.
+///
+/// CPU% is computed as a delta between successive calls (per-core convention,
+/// matching top(1)). On the first call after startup, all processes report
+/// 0.0% — the second call will show real values.
+#[tauri::command]
+#[cfg(target_os = "linux")]
+pub async fn get_process_list(
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<ProcessReading>, String> {
+    let mut cpu_state = state
+        .process_cpu_state
+        .lock()
+        .map_err(|e| e.to_string())?;
+    let processes = crate::sensors::process::scan_processes(&mut cpu_state);
+    Ok(processes)
+}
+
+/// Stub for non-Linux builds so main.rs can unconditionally register the command.
+#[tauri::command]
+#[cfg(not(target_os = "linux"))]
+pub async fn get_process_list(
+    _state: tauri::State<'_, AppState>,
+) -> Result<Vec<ProcessReading>, String> {
+    Ok(Vec::new())
 }
 
 // ---------------------------------------------------------------------------
