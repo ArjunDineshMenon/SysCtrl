@@ -4,7 +4,6 @@ A real-time system monitor and hardware inspector for Linux, built with Tauri 2 
 
 SysCtrl reports live CPU, GPU, RAM, disk, and fan telemetry from your actual hardware — no mock data, no placeholders — across a clean three-page interface, with configurable desktop alerts and a Prometheus-compatible metrics endpoint for anyone who wants to plug it into a real monitoring stack.
 
-![CI](https://github.com/ArjunDineshMenon/SysCtrl/actions/workflows/ci.yml/badge.svg)
 
 ---
 
