@@ -3,10 +3,11 @@
   "description": "Default capability for SysCtrl main window",
   "windows": ["main"],
   "permissions": [
-    "core:default",
-    "core:event:default",
     "core:event:allow-listen",
-    "core:event:allow-emit",
-    "notification:default"
+    "core:event:allow-unlisten",
+    "autostart:allow-enable",
+    "autostart:allow-disable",
+    "autostart:allow-is-enabled",
+    "updater:default"
   ]
 }

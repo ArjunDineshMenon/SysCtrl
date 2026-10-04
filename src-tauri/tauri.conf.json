@@ -1,29 +1,37 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "SysCtrl",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "com.sysctrl.app",
   "build": {
-    "frontendDist": "../dist"
+    "beforeDevCommand": "npm run dev:ui",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "npm run build:ui",
+    "frontendDist": "../web-dist"
   },
   "app": {
-    "withGlobalTauri": true,
+    "withGlobalTauri": false,
     "windows": [
       {
         "label": "main",
         "title": "SysCtrl",
-        "width": 900,
-        "height": 600,
+        "width": 1180,
+        "height": 780,
+        "minWidth": 680,
+        "minHeight": 480,
         "url": "index.html"
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; script-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' asset: http://asset.localhost data:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'self'; frame-src 'none'"
     }
+  },
+  "plugins": {
+    "updater": { "pubkey": "", "endpoints": [], "requireSignedVersion": true }
   },
   "bundle": {
     "active": true,
     "targets": ["deb", "appimage"],
-    "icon": ["icons/icon.png"]
+    "icon": ["icons/icon.png", "icons/icon.ico"]
   }
 }

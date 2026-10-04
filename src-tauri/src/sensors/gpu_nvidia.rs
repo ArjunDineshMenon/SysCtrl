@@ -15,7 +15,7 @@ use nvml_wrapper::Nvml;
 #[cfg(target_os = "linux")]
 pub struct NvidiaGpuSensor {
     nvml: std::sync::Arc<Nvml>,
-    device_index: u32,
+    device_uuid: String,
     cached_name: String,
 }
 
@@ -48,7 +48,10 @@ impl NvidiaGpuSensor {
 
             sensors.push(Self {
                 nvml: nvml.clone(),
-                device_index: i,
+                device_uuid: match device.uuid() {
+                    Ok(uuid) => uuid,
+                    Err(_) => continue,
+                },
                 cached_name: name,
             });
         }
@@ -66,8 +69,8 @@ impl GpuSensor for NvidiaGpuSensor {
         // field-by-field instead of failing the whole struct.
         let device = self
             .nvml
-            .device_by_index(self.device_index)
-            .context("failed to get device by index")?;
+            .device_by_uuid(self.device_uuid.as_str())
+            .context("failed to find GPU by stable identity")?;
 
         // GPU utilization (percentage) — degrade to None on failure.
         let usage_percent = device.utilization_rates().ok().map(|u| u.gpu as f32);
@@ -90,8 +93,7 @@ impl GpuSensor for NvidiaGpuSensor {
         // Graphics clock (MHz) — degrade to None on failure.
         let clock_mhz = device
             .clock_info(nvml_wrapper::enum_wrappers::device::Clock::Graphics)
-            .ok()
-            .map(|c| c as u32);
+            .ok();
 
         // NVIDIA appearances in this app are always discrete GPUs.
         let is_integrated = false;
@@ -100,17 +102,21 @@ impl GpuSensor for NvidiaGpuSensor {
         let vram_type: Option<String> = None;
 
         Ok(GpuReading {
+            id: self.id(),
             name: self.cached_name.clone(),
             usage_percent,
             temp_celsius,
             clock_mhz,
-            is_integrated,
+            is_integrated: Some(is_integrated),
             vram_used_mb,
             vram_total_mb,
             vram_type,
         })
     }
 
+    fn id(&self) -> String {
+        self.device_uuid.clone()
+    }
     fn name(&self) -> &str {
         &self.cached_name
     }

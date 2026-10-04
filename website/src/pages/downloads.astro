@@ -1,0 +1,13 @@
+---
+import Layout from '../layouts/Layout.astro';
+import release from '../../../public/releases.json';
+interface Download { platform: string; arch: string; format: string; url: string; sha256: string; minimum_os: string; size_bytes: number }
+const downloads = release.downloads as Download[];
+---
+<Layout title="Download SysCtrl"><section class="page-title"><span class="eyebrow">DOWNLOADS</span><h1>Your next system utility.</h1><p>Choose your platform and architecture. Only validated release artifacts appear here.</p></section>
+  <section class="download-grid">{['linux','macos','windows'].map(platform => <article class="download-card"><h2>{platform === 'macos' ? 'macOS' : platform === 'linux' ? 'Linux' : 'Windows'}</h2><span class="tag neutral">{platform === 'linux' ? downloads.length ? `v${release.version}` : 'Release validation pending' : 'Coming later'}</span>
+    {downloads.filter(d => d.platform === platform).map(d => <div class="download-option"><p>{d.arch} · {d.format} · {Math.round(d.size_bytes/1048576)} MiB</p><a class="button primary" href={d.url}>Download {d.format} ↓</a><small>Requires {d.minimum_os}</small><details><summary>SHA-256 checksum</summary><code>{d.sha256}</code></details></div>)}
+    {!downloads.some(d => d.platform === platform) && <p>{platform === 'linux' ? 'A signed, tested release is being prepared. Build from source if you want to help test.' : 'Native core monitoring is experimental. Installers will be offered after platform validation.'}</p>}
+  </article>)}</section>
+  <section class="prose"><h2>Before downloading</h2><p>Sensor availability depends on your hardware, driver, and permissions. Manual fan control is disabled pending safety validation.</p><p><a href="/docs/">Build and installation instructions</a> · <a href="/changelog/">Release notes</a> · <a href="/support/">Need help?</a></p><p>Checksums identify the downloaded file; signed updates verify the publisher separately. macOS and Windows will use platform signing when their releases are ready.</p></section>
+</Layout>

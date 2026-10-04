@@ -1,5 +1,5 @@
 // Apple Silicon GPU sensor for Asahi Linux (open-source asahi/honeykrisp DRM driver).
-// Runs on Linux only — not macOS (which uses powermetrics via a separate backend).
+// Runs on Asahi Linux only. Native macOS GPU monitoring is not implemented.
 
 #[cfg(target_os = "linux")]
 use crate::sensors::{GpuReading, GpuSensor};
@@ -14,7 +14,6 @@ use std::path::{Path, PathBuf};
 /// Each instance wraps a single DRM card device.
 #[cfg(target_os = "linux")]
 pub struct AppleGpuSensor {
-    card_path: PathBuf,
     device_path: PathBuf,
     hwmon_macsmc_path: Option<PathBuf>,
     cached_name: String,
@@ -49,6 +48,7 @@ impl AppleGpuSensor {
 
             let card_path = entry.path();
             let device_path = card_path.join("device");
+            let device_path = device_path.canonicalize().unwrap_or(device_path);
 
             // Check vendor ID first (0x106b = Apple in Asahi stack)
             let is_apple = is_apple_vendor(&device_path) || is_asahi_driver(&device_path);
@@ -58,7 +58,6 @@ impl AppleGpuSensor {
             }
 
             sensors.push(Self {
-                card_path,
                 device_path,
                 hwmon_macsmc_path: macsmc_hwmon.clone(),
                 cached_name: format!("Apple GPU ({})", name_str),
@@ -80,7 +79,7 @@ impl AppleGpuSensor {
 
     /// Read GPU usage from device/gpu_busy_percent (amdgpu-style).
     /// Asahi driver has added this in some kernel versions but it's not
-    /// universally available yet. Return None if absent — best-effort only.
+    /// universally available yet. Return None if absent - best-effort only.
     fn read_usage(&self) -> Option<f32> {
         Self::read_sysfs_u64(&self.device_path.join("gpu_busy_percent")).map(|v| v as f32)
     }
@@ -98,7 +97,7 @@ impl AppleGpuSensor {
                 if let Ok(label) = fs::read_to_string(entry.path()) {
                     let label = label.trim().to_lowercase();
                     if label.contains("gpu") {
-                        // Found GPU label — read corresponding tempN_input
+                        // Found GPU label - read corresponding tempN_input
                         let input_name = name.replace("_label", "_input");
                         let input_path = macsmc.join(input_name);
                         if let Ok(temp_str) = fs::read_to_string(input_path) {
@@ -129,7 +128,7 @@ impl GpuSensor for AppleGpuSensor {
         // Apple Silicon GPUs are integrated (unified memory architecture).
         let is_integrated = true;
 
-        // VRAM: Apple Silicon uses unified memory — no separate VRAM concept.
+        // VRAM: Apple Silicon uses unified memory - no separate VRAM concept.
         // The Asahi driver does not expose dedicated VRAM counters via sysfs.
         let vram_used_mb: Option<u32> = None;
         let vram_total_mb: Option<u32> = None;
@@ -141,17 +140,27 @@ impl GpuSensor for AppleGpuSensor {
         }
 
         Ok(GpuReading {
+            id: self.id(),
             name: self.cached_name.clone(),
             usage_percent,
             temp_celsius,
             clock_mhz,
-            is_integrated,
+            is_integrated: Some(is_integrated),
             vram_used_mb,
             vram_total_mb,
             vram_type,
         })
     }
 
+    fn id(&self) -> String {
+        format!(
+            "gpu:{}",
+            self.device_path
+                .canonicalize()
+                .unwrap_or_else(|_| self.device_path.clone())
+                .display()
+        )
+    }
     fn name(&self) -> &str {
         &self.cached_name
     }
@@ -197,9 +206,3 @@ fn find_macsmc_hwmon() -> Option<PathBuf> {
     }
     None
 }
-
-// The struct only contains PathBuf, Option<PathBuf>, and String — all Send + Sync.
-#[cfg(target_os = "linux")]
-unsafe impl Send for AppleGpuSensor {}
-#[cfg(target_os = "linux")]
-unsafe impl Sync for AppleGpuSensor {}

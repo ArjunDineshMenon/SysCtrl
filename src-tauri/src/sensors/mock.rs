@@ -58,14 +58,14 @@ impl CpuSensor for MockCpuSensor {
         let usage_percent = lerp(10.0, 90.0, usage_t) as f32;
 
         // Temperature loosely tracks usage: idle ~38°C, loaded ~88°C
-        let temp_t = lerp(0.2, 1.0, usage_t as f64); // temp lags usage a bit
+        let temp_t = lerp(0.2, 1.0, usage_t); // temp lags usage a bit
         let temp_celsius = lerp(38.0, 88.0, temp_t) as f32;
 
         // Frequency scales with load: 1.8 GHz idle → 4.2 GHz loaded (MHz)
         let freq_mhz = lerp(1800.0, 4200.0, usage_t) as u32;
 
         Ok(CpuReading {
-            usage_percent,
+            usage_percent: Some(usage_percent),
             temp_celsius: Some(temp_celsius),
             freq_mhz: Some(freq_mhz),
             core_count: 8,
@@ -109,15 +109,20 @@ impl GpuSensor for MockGpuSensor {
         ) as u32;
 
         Ok(GpuReading {
+            id: self.id(),
             name: self.gpu_name.to_owned(),
             usage_percent: Some(usage_percent),
             temp_celsius: Some(temp_celsius),
             clock_mhz: Some(clock_mhz),
-            is_integrated: self.is_integrated,
+            is_integrated: Some(self.is_integrated),
             vram_used_mb: Some(vram_used_mb),
             vram_total_mb: Some(self.vram_total_mb),
             vram_type: None,
         })
+    }
+
+    fn id(&self) -> String {
+        format!("gpu:mock:{}", self.gpu_name)
     }
 
     fn name(&self) -> &str {
@@ -150,18 +155,21 @@ impl FanController for MockFanController {
 
         Ok(vec![
             FanReading {
+                id: "fan:mock:cpu_fan".into(),
                 label: "cpu_fan".to_owned(),
                 rpm: Some(cpu_rpm),
                 percent: Some(cpu_pct),
-                writable: true,
+                writable: false,
             },
             FanReading {
+                id: "fan:mock:gpu_fan".into(),
                 label: "gpu_fan".to_owned(),
                 rpm: Some(gpu_rpm),
                 percent: Some(gpu_pct),
-                writable: true,
+                writable: false,
             },
             FanReading {
+                id: "fan:mock:chassis_fan".into(),
                 label: "chassis_fan".to_owned(),
                 rpm: Some(ch_rpm),
                 percent: Some(ch_pct),
@@ -194,6 +202,7 @@ impl DiskSensor for MockDiskSensor {
     fn read_all(&self) -> Result<Vec<DiskReading>> {
         Ok(vec![
             DiskReading {
+                id: "disk:mock:root".into(),
                 device: "nvme0n1".to_owned(),
                 model: Some("Mock NVMe SSD 1TB".to_owned()),
                 mount: Some("/".to_owned()),
@@ -203,6 +212,7 @@ impl DiskSensor for MockDiskSensor {
                 write_rate_mbps: None,
             },
             DiskReading {
+                id: "disk:mock:data".into(),
                 device: "sda".to_owned(),
                 model: Some("Mock SATA HDD 2TB".to_owned()),
                 mount: Some("/data".to_owned()),

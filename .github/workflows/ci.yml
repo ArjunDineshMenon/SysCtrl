@@ -1,96 +1,51 @@
-name: CI
-
+name: Desktop checks
 on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
-
-env:
-  CARGO_TERM_COLOR: always
-
+permissions:
+  contents: read
 jobs:
-  check:
-    name: Lint & Check
-    runs-on: ubuntu-latest
-
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
-      # ── 1. Checkout ────────────────────────────────────────────────────────
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      # ── 2. Rust toolchain (stable + rustfmt + clippy) ─────────────────────
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          components: rustfmt, clippy
-
-      # ── 3. Linux system dependencies required by Tauri 2 ──────────────────
-      - name: Install system dependencies
-        run: |
-          sudo apt-get update -y
-          sudo apt-get install -y \
-            build-essential \
-            libglib2.0-dev \
-            libgtk-3-dev \
-            libwebkit2gtk-4.1-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            patchelf
-
-      # ── 4. Rust build cache ────────────────────────────────────────────────
-      # Scoped separately so a change in one crate doesn't bust the other's cache.
-      - name: Cache src-tauri Rust build
-        uses: Swatinem/rust-cache@v2
+          node-version: '22'
+          cache: npm
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - run: rustup toolchain install 1.97.1 --profile minimal --component rustfmt --component clippy
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
-          workspaces: src-tauri -> src-tauri/target
-          cache-on-failure: true
-          key: src-tauri
-
-      - name: Cache sysctl-helper Rust build
-        uses: Swatinem/rust-cache@v2
+          workspaces: src-tauri -> target
+      - run: npm ci
+      - run: npm run check:config
+      - run: npm run build:ui
+      - run: npm test
+      - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+      - run: cargo test --manifest-path sysctl-helper/Cargo.toml --locked
+  browser:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          workspaces: sysctl-helper -> sysctl-helper/target
-          cache-on-failure: true
-          key: sysctl-helper
-
-      # ── 5. rustfmt check ───────────────────────────────────────────────────
-      - name: Check formatting — src-tauri
-        run: cargo fmt --check
-        working-directory: src-tauri
-
-      - name: Check formatting — sysctl-helper
-        run: cargo fmt --check
-        working-directory: sysctl-helper
-
-      # ── 6. Clippy ─────────────────────────────────────────────────────────
-      # No -D warnings: we have known dead_code warnings that haven't been
-      # cleaned up yet. Clippy output is still visible in the CI log so new
-      # issues are surfaced without blocking the pipeline.
-      - name: Clippy — src-tauri
-        run: cargo clippy --all-targets
-        working-directory: src-tauri
-
-      - name: Clippy — sysctl-helper
-        run: cargo clippy --all-targets
-        working-directory: sysctl-helper
-
-      # ── 7. cargo check ────────────────────────────────────────────────────
-      - name: cargo check — src-tauri
-        run: cargo check --all-targets
-        working-directory: src-tauri
-
-      - name: cargo check — sysctl-helper
-        run: cargo check --all-targets
-        working-directory: sysctl-helper
-
-      # ── 8. cargo test ─────────────────────────────────────────────────────
-      # Both crates currently have zero tests; this step will succeed with
-      # "running 0 tests" output. Add real tests as a future improvement.
-      - name: cargo test — src-tauri
-        run: cargo test
-        working-directory: src-tauri
-
-      - name: cargo test — sysctl-helper
-        run: cargo test
-        working-directory: sysctl-helper
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: failure()
+        with:
+          name: browser-failures
+          path: test-results/

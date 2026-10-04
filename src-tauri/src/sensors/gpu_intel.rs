@@ -1,4 +1,4 @@
-// Intel GPU sensor implementation using sysfs (i915/Xe kernel drivers) + intel_gpu_top.
+// Intel GPU sensor using kernel counters (i915/Xe drivers).
 // Supports Intel integrated graphics (i915) and newer Xe discrete/integrated GPUs.
 
 #[cfg(target_os = "linux")]
@@ -6,15 +6,10 @@ use crate::sensors::{GpuReading, GpuSensor};
 #[cfg(target_os = "linux")]
 use anyhow::Result;
 #[cfg(target_os = "linux")]
-use serde::Deserialize;
-#[cfg(target_os = "linux")]
 use std::fs;
 #[cfg(target_os = "linux")]
 use std::path::{Path, PathBuf};
-#[cfg(target_os = "linux")]
-use std::process::Command;
-
-/// Intel GPU sensor using sysfs + intel_gpu_top for usage.
+/// Intel GPU sensor using kernel counters without external streaming commands.
 /// Each instance wraps a single DRM card device and its associated hwmon directory.
 #[cfg(target_os = "linux")]
 pub struct IntelGpuSensor {
@@ -48,6 +43,7 @@ impl IntelGpuSensor {
 
             let card_path = entry.path();
             let device_path = card_path.join("device");
+            let device_path = device_path.canonicalize().unwrap_or(device_path);
 
             // Verify this is an Intel device (vendor ID 0x8086)
             if !is_intel_device(&device_path) {
@@ -75,69 +71,36 @@ impl IntelGpuSensor {
     fn read_sysfs_string(path: &Path) -> Option<String> {
         fs::read_to_string(path).ok().map(|s| s.trim().to_string())
     }
-
-    /// Read GPU usage via intel_gpu_top JSON output.
-    /// Returns None if intel_gpu_top is not available, permission denied, or parsing fails.
-    fn read_usage_via_intel_gpu_top() -> Option<f32> {
-        let output = Command::new("intel_gpu_top")
-            .args(["-J", "-s", "1000", "-o", "-"])
-            .output()
-            .ok()?;
-
-        if !output.status.success() {
-            return None;
-        }
-
-        let stdout = String::from_utf8(output.stdout).ok()?;
-        let parsed: IntelGpuTopOutput = serde_json::from_str(&stdout).ok()?;
-
-        // Look for the render/3D engine first, fall back to first engine found
-        parsed
-            .engines
-            .iter()
-            .find(|e| e.class == "Render/3D" || e.name.contains("Render"))
-            .map(|e| e.busy as f32)
-            .or_else(|| parsed.engines.first().map(|e| e.busy as f32))
-    }
-
-    /// Read GPU clock (MHz) from intel_gpu_top JSON "frequency" field.
-    /// Returns None if intel_gpu_top is unavailable or parsing fails.
-    fn read_clock_via_intel_gpu_top() -> Option<u32> {
-        let output = Command::new("intel_gpu_top")
-            .args(["-J", "-s", "1000", "-o", "-"])
-            .output()
-            .ok()?;
-        if !output.status.success() {
-            return None;
-        }
-        let stdout = String::from_utf8(output.stdout).ok()?;
-        let parsed: IntelGpuTopOutput = serde_json::from_str(&stdout).ok()?;
-        parsed.frequency.map(|f| f as u32)
-    }
 }
 
 #[cfg(target_os = "linux")]
 impl GpuSensor for IntelGpuSensor {
     fn read(&self) -> Result<GpuReading> {
-        // Usage: via intel_gpu_top (requires root or CAP_PERFMON)
-        let usage_percent = Self::read_usage_via_intel_gpu_top();
+        // Usage: use only kernel-exposed counters. Unsupported counters remain absent.
+        let usage_percent = Self::read_sysfs_string(&self.device_path.join("gpu_busy_percent"))
+            .and_then(|s| s.parse::<f32>().ok());
 
-        // Clock: best-effort from intel_gpu_top JSON "frequency" field.
-        let clock_mhz = Self::read_clock_via_intel_gpu_top();
+        // Clock: best-effort from the kernel frequency nodes.
+        let clock_mhz = [
+            self.card_path.join("gt_cur_freq_mhz"),
+            self.device_path.join("gt/gt0/rps_cur_freq_mhz"),
+        ]
+        .iter()
+        .find_map(|p| Self::read_sysfs_string(p).and_then(|s| s.parse::<u32>().ok()));
 
         // Temperature: read hwmon/temp1_input (millidegrees Celsius)
         // Intel iGPU often shares CPU thermal zone or has its own hwmon.
-        // If absent, leave as None (very common — Intel temp reporting is inconsistent).
+        // If absent, leave as None (very common - Intel temp reporting is inconsistent).
         let temp_celsius = self.hwmon_path.as_ref().and_then(|hwmon| {
             Self::read_sysfs_string(&hwmon.join("temp1_input"))
                 .and_then(|s| s.parse::<u64>().ok())
                 .map(|v| v as f32 / 1000.0)
         });
 
-        // All Intel client GPUs in this app are integrated (iGPU / Xe iGPU).
-        let is_integrated = true;
+        // Classification remains unknown until a verified hardware classifier exists.
+        let is_integrated = None;
 
-        // VRAM: Intel iGPU shares system RAM — no separate VRAM concept applies.
+        // VRAM: Intel iGPU shares system RAM - no separate VRAM concept applies.
         // Discrete Intel GPUs (Arc) may have dedicated VRAM but the i915/Xe
         // sysfs interface doesn't expose mem_info_vram_* like amdgpu does.
         // Return None for both fields.
@@ -151,6 +114,7 @@ impl GpuSensor for IntelGpuSensor {
         }
 
         Ok(GpuReading {
+            id: self.id(),
             name: self.cached_name.clone(),
             usage_percent,
             temp_celsius,
@@ -162,6 +126,15 @@ impl GpuSensor for IntelGpuSensor {
         })
     }
 
+    fn id(&self) -> String {
+        format!(
+            "gpu:{}",
+            self.device_path
+                .canonicalize()
+                .unwrap_or_else(|_| self.device_path.clone())
+                .display()
+        )
+    }
     fn name(&self) -> &str {
         &self.cached_name
     }
@@ -219,26 +192,3 @@ fn get_device_name(device_path: &Path, card_name: &str) -> String {
     // Fallback
     format!("Intel Graphics ({})", card_name)
 }
-
-/// JSON structure for intel_gpu_top -J output.
-#[cfg(target_os = "linux")]
-#[derive(Debug, Deserialize)]
-struct IntelGpuTopOutput {
-    engines: Vec<IntelGpuEngine>,
-    #[serde(default)]
-    frequency: Option<f64>,
-}
-
-#[cfg(target_os = "linux")]
-#[derive(Debug, Deserialize)]
-struct IntelGpuEngine {
-    name: String,
-    class: String,
-    busy: f64,
-}
-
-// The struct only contains PathBuf, Option<PathBuf>, and String — all Send + Sync.
-#[cfg(target_os = "linux")]
-unsafe impl Send for IntelGpuSensor {}
-#[cfg(target_os = "linux")]
-unsafe impl Sync for IntelGpuSensor {}

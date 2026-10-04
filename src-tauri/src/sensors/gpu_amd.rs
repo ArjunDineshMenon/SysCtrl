@@ -5,13 +5,11 @@ use crate::sensors::{GpuReading, GpuSensor};
 use anyhow::Result;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 #[cfg(target_os = "linux")]
 /// AMD GPU sensor using sysfs (amdgpu driver).
 /// Each instance wraps a single DRM card device and its associated hwmon directory.
 pub struct AmdGpuSensor {
-    card_path: PathBuf,
     device_path: PathBuf,
     hwmon_path: Option<PathBuf>,
     cached_name: String,
@@ -41,6 +39,7 @@ impl AmdGpuSensor {
 
             let card_path = entry.path();
             let device_path = card_path.join("device");
+            let device_path = device_path.canonicalize().unwrap_or(device_path);
 
             // Verify this is an AMD device (vendor ID 0x1002)
             if !is_amd_device(&device_path) {
@@ -54,7 +53,6 @@ impl AmdGpuSensor {
             let name = get_device_name(&device_path, &name_str);
 
             sensors.push(Self {
-                card_path,
                 device_path,
                 hwmon_path,
                 cached_name: name,
@@ -67,28 +65,6 @@ impl AmdGpuSensor {
     /// Read a sysfs file as a string, returning None if missing/unreadable.
     fn read_sysfs_string(path: &Path) -> Option<String> {
         fs::read_to_string(path).ok().map(|s| s.trim().to_string())
-    }
-
-    /// Read GPU usage via radeontop.
-    /// Returns None if radeontop is not available or parsing fails.
-    fn read_gpu_usage_radeontop() -> Option<f32> {
-        let output = Command::new("radeontop")
-            .args(["-d", "-", "-l", "1"])
-            .output()
-            .ok()?;
-        if !output.status.success() {
-            return None;
-        }
-        let stdout = String::from_utf8(output.stdout).ok()?;
-        // Parse "gpu X.XX%" from the output line
-        for part in stdout.split(',') {
-            let part = part.trim();
-            if part.starts_with("gpu ") {
-                let pct_str = part.strip_prefix("gpu ")?.strip_suffix('%')?.trim();
-                return pct_str.parse::<f32>().ok();
-            }
-        }
-        None
     }
 
     /// Read GPU usage (%) from the kernel `gpu_busy_percent` sysfs file.
@@ -108,7 +84,7 @@ impl AmdGpuSensor {
                 if line.contains('*') {
                     // Format: "0: 200Mhz *" or "1: 1200MHz"
                     if let Some(colon) = line.find(':') {
-                        let rest = &line[colon + 1..];
+                        let rest = line[colon + 1..].trim_start();
                         let digits: String =
                             rest.chars().take_while(|c| c.is_ascii_digit()).collect();
                         if let Ok(mhz) = digits.parse::<u32>() {
@@ -119,11 +95,11 @@ impl AmdGpuSensor {
             }
         }
 
-        // Fallback: hwmon freq1_input (kHz) on some APUs.
+        // Fallback: hwmon freq1_input is in hertz, per the amdgpu kernel ABI.
         if let Some(hwmon) = &self.hwmon_path {
             if let Some(s) = Self::read_sysfs_string(&hwmon.join("freq1_input")) {
-                if let Ok(khz) = s.trim().parse::<u64>() {
-                    return Some((khz / 1000) as u32);
+                if let Ok(hz) = s.trim().parse::<u64>() {
+                    return Some((hz / 1_000_000) as u32);
                 }
             }
         }
@@ -136,7 +112,7 @@ impl AmdGpuSensor {
     /// cards, so we can't rely on the driver alone.  We instead match the PCI
     /// device ID against a known list of integrated APU parts (Rembrandt,
     /// Phoenix, Cezanne, Van Gogh, Strix Point, etc.).  Anything not on the
-    /// list is treated as discrete (false) — a safe default.
+    /// list remains unclassified; absence from the list does not prove a discrete GPU.
     fn is_apu(device_path: &Path) -> bool {
         let device_id = fs::read_to_string(device_path.join("device"))
             .ok()
@@ -165,11 +141,8 @@ const AMD_APU_DEVICE_IDS: &[&str] = &[
 #[cfg(target_os = "linux")]
 impl GpuSensor for AmdGpuSensor {
     fn read(&self) -> Result<GpuReading> {
-        // Usage: prefer the kernel gpu_busy_percent sysfs file (no extra tool
-        // needed), then fall back to radeontop.
-        let usage_percent = self
-            .read_usage_via_sysfs()
-            .or_else(Self::read_gpu_usage_radeontop);
+        // Usage: read the kernel counter without subprocess fallbacks.
+        let usage_percent = self.read_usage_via_sysfs();
 
         // Clock: best-effort from amdgpu pp_dpm_sclk (last "*" marked line) or
         // hwmon freq1_input.  Falls back to None if neither is available.
@@ -191,7 +164,7 @@ impl GpuSensor for AmdGpuSensor {
             .map(|v| (v / 1024 / 1024) as u32);
 
         // Integrated detection via known APU device IDs.
-        let is_integrated = Self::is_apu(&self.device_path);
+        let is_integrated = Self::is_apu(&self.device_path).then_some(true);
 
         let vram_type: Option<String> = None;
 
@@ -201,6 +174,7 @@ impl GpuSensor for AmdGpuSensor {
         }
 
         Ok(GpuReading {
+            id: self.id(),
             name: self.cached_name.clone(),
             usage_percent,
             temp_celsius,
@@ -212,6 +186,15 @@ impl GpuSensor for AmdGpuSensor {
         })
     }
 
+    fn id(&self) -> String {
+        format!(
+            "gpu:{}",
+            self.device_path
+                .canonicalize()
+                .unwrap_or_else(|_| self.device_path.clone())
+                .display()
+        )
+    }
     fn name(&self) -> &str {
         &self.cached_name
     }
@@ -269,8 +252,23 @@ fn get_device_name(device_path: &Path, card_name: &str) -> String {
     format!("AMD GPU ({})", card_name)
 }
 
-// The struct only contains PathBuf, Option<PathBuf>, and String — all Send + Sync.
-#[cfg(target_os = "linux")]
-unsafe impl Send for AmdGpuSensor {}
-#[cfg(target_os = "linux")]
-unsafe impl Sync for AmdGpuSensor {}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn clock_units_and_current_state_are_correct() {
+        let dir = tempfile::tempdir().unwrap();
+        let sensor = AmdGpuSensor {
+            device_path: dir.path().to_owned(),
+            hwmon_path: Some(dir.path().to_owned()),
+            cached_name: "Test GPU".into(),
+        };
+        std::fs::write(dir.path().join("pp_dpm_sclk"), "0: 200Mhz\n1: 1200Mhz *\n").unwrap();
+        assert_eq!(sensor.read_clock_mhz(), Some(1200));
+        std::fs::write(dir.path().join("pp_dpm_sclk"), "unreadable format").unwrap();
+        std::fs::write(dir.path().join("freq1_input"), "1400000000\n").unwrap();
+        assert_eq!(sensor.read_clock_mhz(), Some(1400));
+        std::fs::write(dir.path().join("freq1_input"), "invalid").unwrap();
+        assert_eq!(sensor.read_clock_mhz(), None);
+    }
+}

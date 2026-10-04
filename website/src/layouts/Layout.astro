@@ -1,0 +1,12 @@
+---
+import product from '../../../public/product.json';
+import '../styles.css';
+const { title = 'SysCtrl — Understand your computer', description = 'A clear, private view of your system. Free monitoring for Linux, with macOS and Windows in development.' } = Astro.props;
+const path = Astro.url.pathname;
+---
+<!doctype html><html lang="en"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><meta name="description" content={description} /><meta name="theme-color" content="#f7f8fa" /><title>{title}</title></head><body>
+  <a class="skip" href="#content">Skip to content</a>
+  <header class="site-header"><a class="brand" href="/"><span class="brand-icon" aria-hidden="true">↗</span>SysCtrl</a><nav aria-label="Main navigation"><a aria-current={path === '/downloads/' ? 'page' : undefined} href="/downloads/">Downloads</a><a aria-current={path === '/docs/' ? 'page' : undefined} href="/docs/">Docs</a><a aria-current={path === '/roadmap/' ? 'page' : undefined} href="/roadmap/">Roadmap</a><a class="nav-support" href="/donate/">Support SysCtrl ↗</a></nav></header>
+  <main id="content"><slot /></main>
+  <footer class="site-footer"><div><a href="/" class="brand">SysCtrl</a><p>A clearer view of your computer.</p><small>Free core · MIT licensed · No account required</small></div><div class="footer-links"><a href="/changelog/">Changelog</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="/support/">Support & security</a><a href={product.repository_url}>Source code ↗</a></div></footer>
+</body></html>

@@ -1,26 +1,26 @@
 use super::{CpuReading, CpuSensor};
-use anyhow::{Context, Result};
+use crate::sensors::common::CommonCpu;
+use anyhow::Result;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::Mutex;
 use std::thread;
-use std::time::Duration;
 
 /// Linux CPU sensor implementation that works across Intel, AMD Ryzen, and Apple Silicon (Asahi Linux).
 ///
-/// The hwmon path is resolved lazily on first read and cached in a OnceLock to avoid
-/// repeated filesystem scans. This is safe because the hwmon device path doesn't change
-/// at runtime.
+/// Cache a discovered hwmon path and reprobe when the driver removes it.
 #[cfg(target_os = "linux")]
 pub struct LinuxCpuSensor {
-    hwmon_path: OnceLock<Option<PathBuf>>,
+    hwmon_path: Mutex<Option<PathBuf>>,
+    common: CommonCpu,
 }
 
 #[cfg(target_os = "linux")]
 impl LinuxCpuSensor {
     pub fn new() -> Self {
         Self {
-            hwmon_path: OnceLock::new(),
+            hwmon_path: Mutex::new(None),
+            common: CommonCpu::new(),
         }
     }
 
@@ -36,7 +36,7 @@ impl LinuxCpuSensor {
         for entry in entries.flatten() {
             let path = entry.path();
             let name_path = path.join("name");
-            // Some hwmon entries lack a "name" file — skip them instead of
+            // Some hwmon entries lack a "name" file - skip them instead of
             // aborting the entire scan (was `ok()?` which returned None).
             let name = match fs::read_to_string(&name_path) {
                 Ok(s) => s.trim().to_lowercase(),
@@ -59,15 +59,18 @@ impl LinuxCpuSensor {
 
     /// Read CPU temperature from the cached hwmon path.
     fn read_temp_celsius(&self) -> Option<f32> {
-        let hwmon_dir = self
-            .hwmon_path
-            .get_or_init(Self::find_cpu_temp_hwmon)
-            .as_ref()?;
+        let hwmon_dir = {
+            let mut guard = self.hwmon_path.lock().ok()?;
+            if guard.as_ref().is_none_or(|p| !p.exists()) {
+                *guard = Self::find_cpu_temp_hwmon();
+            }
+            guard.clone()?
+        };
 
         // Read all temp*_input and temp*_label files
         let mut temp_inputs: Vec<(Option<String>, f32)> = Vec::new();
 
-        for entry in fs::read_dir(hwmon_dir).ok()?.flatten() {
+        for entry in fs::read_dir(&hwmon_dir).ok()?.flatten() {
             let file_name = entry.file_name().to_string_lossy().to_string();
             if file_name.starts_with("temp") && file_name.ends_with("_input") {
                 let num = &file_name[4..file_name.len() - 6]; // extract number between "temp" and "_input"
@@ -146,69 +149,12 @@ impl LinuxCpuSensor {
             None
         }
     }
-
-    /// Read CPU usage percent by sampling /proc/stat twice with a ~200ms interval.
-    fn read_usage_percent() -> Result<f32> {
-        let sample1 = Self::read_cpu_stat()?;
-        thread::sleep(Duration::from_millis(200));
-        let sample2 = Self::read_cpu_stat()?;
-
-        let total_delta = sample2.total - sample1.total;
-        let idle_delta = sample2.idle - sample1.idle;
-
-        if total_delta == 0 {
-            return Ok(0.0);
-        }
-
-        let usage = 100.0 * (1.0 - (idle_delta as f32 / total_delta as f32));
-        Ok(usage.clamp(0.0, 100.0))
-    }
-
-    /// Parse the first "cpu " aggregate line from /proc/stat.
-    /// Returns (total_jiffies, idle_jiffies).
-    fn read_cpu_stat() -> Result<CpuStatSample> {
-        let content = fs::read_to_string("/proc/stat").context("failed to read /proc/stat")?;
-
-        for line in content.lines() {
-            if let Some(rest) = line.strip_prefix("cpu ") {
-                let parts: Vec<u64> = rest
-                    .split_whitespace()
-                    .filter_map(|s| s.parse().ok())
-                    .collect();
-
-                // /proc/stat format: user nice system idle iowait irq softirq steal guest guest_nice
-                // We need at least 4 values (user, nice, system, idle)
-                if parts.len() >= 4 {
-                    let user = parts[0];
-                    let nice = parts[1];
-                    let system = parts[2];
-                    let idle = parts[3];
-                    let iowait = parts.get(4).copied().unwrap_or(0);
-                    let irq = parts.get(5).copied().unwrap_or(0);
-                    let softirq = parts.get(6).copied().unwrap_or(0);
-                    let steal = parts.get(7).copied().unwrap_or(0);
-
-                    let total = user + nice + system + idle + iowait + irq + softirq + steal;
-                    return Ok(CpuStatSample { total, idle });
-                }
-            }
-        }
-
-        anyhow::bail!("no aggregate 'cpu ' line found in /proc/stat");
-    }
-}
-
-#[cfg(target_os = "linux")]
-#[derive(Debug, Clone, Copy)]
-struct CpuStatSample {
-    total: u64,
-    idle: u64,
 }
 
 #[cfg(target_os = "linux")]
 impl CpuSensor for LinuxCpuSensor {
     fn read(&self) -> Result<CpuReading> {
-        let usage_percent = Self::read_usage_percent()?;
+        let usage_percent = self.common.read()?.usage_percent;
         let temp_celsius = self.read_temp_celsius();
         let freq_mhz = Self::read_freq_mhz();
         let core_count = thread::available_parallelism()
@@ -230,7 +176,3 @@ impl Default for LinuxCpuSensor {
         Self::new()
     }
 }
-
-/// Type alias for the public API expected by detect_backends()
-#[cfg(target_os = "linux")]
-pub type CpuSensorImpl = LinuxCpuSensor;

@@ -1,0 +1,11 @@
+---
+import Layout from '../layouts/Layout.astro';
+import product from '../../../public/product.json';
+interface Donation { label: string; amount: string; url: string }
+const donations = product.donations as Donation[];
+---
+<Layout title="Support SysCtrl"><section class="page-title"><span class="eyebrow">SUPPORT SYSCTRL</span><h1>Small contributions.<br />A better app for everyone.</h1><p>Help fund development, signing, and testing on more real computers. Core monitoring remains free.</p></section>
+  <section class="donation-panel"><div><span class="donation-heart" aria-hidden="true">♡</span><h2>Make a one-time contribution</h2><p>Contributions are optional. Payment opens in a hosted provider checkout; SysCtrl never collects card details.</p></div>
+    {donations.length ? <div class="donation-options">{donations.map(d => <a class="button secondary" href={d.url} rel="noopener noreferrer">{d.amount} · {d.label} ↗</a>)}</div> : <div class="pending-payment"><strong>Checkout is not active yet.</strong><p>The developer’s payment account and website details are being configured. Please check back after launch.</p></div>}
+  </section><section class="prose"><h2>What your support makes possible</h2><ul><li>Testing across CPU, GPU, and storage hardware.</li><li>Readable design and accessibility improvements.</li><li>Reliable releases and future macOS and Windows support.</li></ul><h2>No pressure, no feature unlocks</h2><p>Supporting the project does not unlock paid features. Future Pro extras will have separate pricing and terms. You can also help by reporting bugs or contributing code.</p><h2>Payment questions</h2><p>Receipts and payment status are provided by the checkout provider. A return to this page does not confirm payment. Contributions support independent software development; no charitable or tax-deductible status is claimed.</p><p><a href="/support/">Contact the developer</a> · <a href="/terms/">Payment and refund terms</a></p></section>
+</Layout>
