@@ -1,8 +1,45 @@
 {
   "schema_version": 1,
   "channel": "beta",
-  "version": null,
-  "published_at": null,
-  "notes_url": null,
-  "downloads": []
+  "version": "0.3.0",
+  "published_at": "2026-10-07T12:56:35.795Z",
+  "notes_url": "https://github.com/ArjunDineshMenon/SysCtrl/releases/tag/v0.3.0-beta.1",
+  "downloads": [
+    {
+      "platform": "linux",
+      "arch": "x86_64",
+      "format": "AppImage",
+      "minimum_os": "Linux x86_64 with glibc 2.39 or newer (Ubuntu 24.04+) and FUSE",
+      "url": "https://github.com/ArjunDineshMenon/SysCtrl/releases/download/v0.3.0-beta.1/SysCtrl_0.3.0_amd64.AppImage",
+      "sha256": "56d4c48bcac053f9bb7a3cc2f1c68e4a45875faaf2fafbdd31d2b72cb336aa21",
+      "size_bytes": 85432824
+    },
+    {
+      "platform": "linux",
+      "arch": "x86_64",
+      "format": "deb",
+      "minimum_os": "Ubuntu 24.04 / Debian 13 or newer; WebKitGTK 4.1",
+      "url": "https://github.com/ArjunDineshMenon/SysCtrl/releases/download/v0.3.0-beta.1/SysCtrl_0.3.0_amd64.deb",
+      "sha256": "7c325373a56588068151ac7e1563966e07067dfffd1d08369b9fb08416a04659",
+      "size_bytes": 7054452
+    },
+    {
+      "platform": "macos",
+      "arch": "universal",
+      "format": "dmg",
+      "minimum_os": "macOS 11 or newer; unsigned experimental build",
+      "url": "https://github.com/ArjunDineshMenon/SysCtrl/releases/download/v0.3.0-beta.1/SysCtrl_0.3.0_universal.dmg",
+      "sha256": "b7adf906aa9c48c3101787558d92d72ef872ae42b892440d39780f1bd6aede24",
+      "size_bytes": 10662519
+    },
+    {
+      "platform": "windows",
+      "arch": "x86_64",
+      "format": "exe",
+      "minimum_os": "Windows 10 (64-bit) or newer, with WebView2",
+      "url": "https://github.com/ArjunDineshMenon/SysCtrl/releases/download/v0.3.0-beta.1/SysCtrl_0.3.0_x64-setup.exe",
+      "sha256": "3d0e31c2db60f3b1ab3cdc57ff04844763d52c52b2cb959ebc01be67e0ca5c2c",
+      "size_bytes": 3607975
+    }
+  ]
 }

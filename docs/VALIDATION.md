@@ -21,11 +21,15 @@ Native testing caught a packaged CSP error in the Support configuration fetch. A
 
 A short 25-second foreground observation including SysCtrl's WebView2 children measured median CPU about 0.05% of this machine, about 208 MiB private committed memory, and about 425 MiB summed working sets. Shared resident pages may be counted multiple times in summed working sets, and committed bytes are not resident RAM. This was a development check with a temporary debugger, not a soak or evidence that the total-memory target passes. Further memory/startup measurements and optimization remain required.
 
+A second 25.7-second observation without debugging, after a hidden launch and three-second warmup, measured 0.223% total-machine CPU on 12 logical processors, 140.54 MiB private resident working set across the seven app/WebView2 processes, and 201.25 MiB private committed memory. Summed working sets were 397.14 MiB and include shared pages more than once. CPU used initial/final counters for unchanged process identities. These observations are encouraging but do not establish a full-day resource budget or usable startup time.
+
 End-task tests spawned and ended only their own harmless ping/sleep children. No existing user process was terminated. The seconds-resolution UI start time retains a theoretical same-second PID reuse case; Windows repeats identity/ownership/protection checks on one retained native handle. Unix TERM delivery remains subject to normal OS process races and permissions.
 
 Native folder picker/Save dialog interaction, OS notification delivery, clean install/upgrade/uninstall, macOS physical behavior, and the full hardware/soak/signing matrix still require manual validation. WSL code checks do not certify native Linux desktop integration. Advanced hardware controls, partition writes, paid licensing, Stripe, and signed updates remain unavailable. Donation data is unset until the owner supplies verified details.
 
-Remote build, publication, and live-site results will be recorded after the workflows run. See [RELEASE-GATES.md](RELEASE-GATES.md) and [PUBLISHING.md](PUBLISHING.md).
+Remote CI also passed on Windows, Ubuntu 24.04, and macOS (20/23/21 Rust tests respectively), plus the browser job: [run 37622895143](https://github.com/ArjunDineshMenon/SysCtrl/actions/runs/37622895143). GitHub Pages deployed successfully, and all nine live pages passed desktop/mobile navigation, screenshot, OS chooser, accessibility, and overflow checks. Installer publication and live download verification are recorded below when complete. See [RELEASE-GATES.md](RELEASE-GATES.md) and [PUBLISHING.md](PUBLISHING.md).
+
+The [0.3.0 beta release](https://github.com/ArjunDineshMenon/SysCtrl/releases/tag/v0.3.0-beta.1) is public after [all installer/browser/publication jobs passed](https://github.com/ArjunDineshMenon/SysCtrl/actions/runs/37622946740). It contains Windows NSIS, Linux deb/AppImage, and universal macOS DMG installers, checksums, and a release manifest. [Pages refreshed successfully](https://github.com/ArjunDineshMenon/SysCtrl/actions/runs/37624705525); live OS/architecture panels match all four artifact URLs, checksums, requirements, and signing disclosures. An actual Windows button click started the expected browser download. Mobile download panels passed accessibility/overflow checks.
 
 ## Earlier validation: 0.2.0 preview
 
