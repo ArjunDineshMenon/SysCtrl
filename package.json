@@ -1,6 +1,6 @@
 {
   "name": "sysctrl",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -17,7 +17,8 @@
     "test": "vitest run",
     "test:e2e": "playwright test tests/e2e/app.spec.ts",
     "test:native:windows": "node tests/native/windows-desktop.mjs",
-    "test:e2e:website": "playwright test tests/e2e/website.spec.ts",
+    "test:e2e:website": "playwright test --config playwright.website.config.ts",
+    "test:release": "node --test scripts/release.test.mjs",
     "check:config": "node scripts/validate-product.mjs",
     "dev:website": "npm run dev --workspace website",
     "build:website": "npm run build --workspace website",

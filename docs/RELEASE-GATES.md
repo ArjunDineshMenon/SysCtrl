@@ -1,21 +1,25 @@
 # SysCtrl desktop release gates
 
-The current build is a development preview. The website is a draft; app quality takes priority.
+The current build is an unsigned public beta. Windows is the primary target; Linux and macOS remain experimental. A beta release and GitHub Pages site do not imply the stable-release gates below have passed.
 
 ## Automated checks
 
 - `npm run build:ui`, `npm test`, and `npm run test:e2e`.
+- Production website navigation, mobile layout, accessibility, and manifest-backed download checks with `npm run test:e2e:website`; release metadata tests with `npm run test:release`.
 - Rust formatting, tests, and Clippy with warnings denied on Ubuntu, Windows, and macOS.
 - Review dependency vulnerabilities and license changes; build from committed lockfiles.
 - Test cached snapshots, sensor failures, alert persistence/cooldowns, missing-data charts, exports, and settings errors.
 
 ## Required manual validation
 
-- Ubuntu LTS and Fedora with Intel/AMD CPUs, Intel/AMD/NVIDIA graphics, multiple volumes, and available fans.
+- Windows 10/11 on Intel/AMD CPUs, Intel/AMD/NVIDIA graphics, multiple volumes, and available batteries; compare NVIDIA NVML values with the vendor tool. Intel/AMD Windows GPU telemetry is currently unavailable.
+- Ubuntu 24.04+ and Fedora with Intel/AMD CPUs, Intel/AMD/NVIDIA graphics, multiple volumes, and available fans. macOS Intel/Apple Silicon installation and basic monitoring need physical verification.
 - Compare CPU/memory/process values against OS tools using matching intervals and units.
 - Driver removal, external disk changes, resume from sleep, unreadable hwmon files, and permission denial.
 - Clean install, upgrade, uninstall, startup, notification delivery, tray close/reopen, and metrics port conflicts.
 - Keyboard-only operation, screen readers, light/dark themes, 200% scaling, and narrow windows.
+- Folder picker selection/cancellation, links/junctions, protected folders, network filesystem stalls, scan cancellation, and honest partial logical-size totals.
+- End-task ownership, process identity reuse, critical-process protection, unsaved-work confirmation, permission denial, and normal app exit handling.
 - A 24-hour soak with bounded history, logs, and alert state; target median idle CPU <1%, RAM <200 MB, usable startup <3 seconds on a published reference machine.
 - At least 30 beta testers across the advertised hardware coverage; no critical security, data-loss, or install defects.
 
@@ -30,6 +34,6 @@ The current build is a development preview. The website is a draft; app quality 
 
 ## Implemented versus future
 
-Implemented: redesigned interface, basic cross-platform read-only OS telemetry, Linux GPU/fan collectors, isolated collection, local settings, alerts, bounded session history, processes, CSV export, network throughput, disk activity, battery readings where available, tray/startup preferences, redacted diagnostics, optional loopback metrics, update UI scaffolding, and restrictive CSP.
+Implemented: six-section interface, basic cross-platform OS telemetry, per-core CPU, Linux GPU/fan collectors, Windows NVIDIA NVML, isolated/background-aware collection, bounded read-only folder analysis, local settings, alerts, bounded session/network/disk history, processes, CSV export, battery readings where available, tray/startup preferences, redacted diagnostics, optional loopback metrics, update UI scaffolding, restrictive CSP, static GitHub Pages website, and manifest/checksum-backed release automation.
 
-Future: physical-hardware certification, validated manual fan control, rich macOS/Windows GPU/thermal providers, Pro dashboards/long history/recording, and commercial licensing. These features must not be advertised as ready.
+Future: physical-hardware certification, validated manual fan control, Intel/AMD Windows and native macOS GPU/thermal providers, overclocking/undervolting, partition modification/recovery, recording, and commercial licensing. These features must not be advertised as ready or sold before their dedicated validation. Donations require the owner's verified payment details; Stripe and signed updates require external setup.

@@ -1,30 +1,32 @@
-import { Component, useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Activity, LayoutDashboard, ListFilter, Cpu, ChartNoAxesCombined, Bell, Settings as SettingsIcon, Heart, ChevronRight, CircleHelp, ShieldCheck } from 'lucide-react';
+import { Component, Suspense, lazy, useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Activity as ActivityIcon, House, HardDrive, SlidersHorizontal, Settings as SettingsIcon, Heart, ChevronRight, CircleHelp } from 'lucide-react';
 import { command, demo, errorMessage } from './bridge';
 import { useMonitor } from './useMonitor';
 import { defaultSettings, type Settings, type Capabilities, type Specs } from './types';
 import Overview from './components/Overview';
-import Processes from './components/Processes';
-import Hardware from './components/Hardware';
-import History from './components/History';
-import Alerts from './components/Alerts';
-import SettingsPanel from './components/Settings';
+const Activity = lazy(() => import('./components/Activity'));
+const Storage = lazy(() => import('./components/Storage'));
+const Tuning = lazy(() => import('./components/Tuning'));
+const Support = lazy(() => import('./components/Support'));
+const SettingsPanel = lazy(() => import('./components/Settings'));
 
 const navigation = [
-  { id: 'overview', label: 'Overview', icon: LayoutDashboard, title: 'Your computer, at a glance.', subtitle: 'A clear view of what’s happening on your system.' },
-  { id: 'processes', label: 'Processes', icon: ListFilter, title: 'See what’s using your resources.', subtitle: 'Find running apps and compare their CPU and memory use.' },
-  { id: 'hardware', label: 'Hardware', icon: Cpu, title: 'Get to know your hardware.', subtitle: 'Your system specifications, without digging through menus.' },
-  { id: 'history', label: 'History', icon: ChartNoAxesCombined, title: 'Put performance in perspective.', subtitle: 'Follow changes over time and spot unusual patterns.' },
-  { id: 'alerts', label: 'Alerts', icon: Bell, title: 'Stay informed, without the noise.', subtitle: 'Choose the thresholds that matter to you.' },
-  { id: 'settings', label: 'Settings', icon: SettingsIcon, title: 'Make SysCtrl your own.', subtitle: 'Appearance, background monitoring, and useful extras.' },
+  { id: 'home', label: 'Home', icon: House, title: 'Your computer, at a glance.', subtitle: 'A little clarity for your everyday computing.' },
+  { id: 'activity', label: 'Activity', icon: ActivityIcon, title: 'See what’s happening.', subtitle: 'Running apps, performance history, and useful alerts.' },
+  { id: 'storage', label: 'Storage', icon: HardDrive, title: 'Make room for what matters.', subtitle: 'See your storage space and find large folders.' },
+  { id: 'tuning', label: 'Tuning', icon: SlidersHorizontal, title: 'Know your hardware’s limits.', subtitle: 'Hardware monitoring today. Advanced tuning is in development.' },
+  { id: 'support', label: 'Support SysCtrl', icon: Heart, title: 'Help SysCtrl grow.', subtitle: 'Free monitoring, supported by people who find it useful.' },
+  { id: 'settings', label: 'Settings', icon: SettingsIcon, title: 'Make yourself at home.', subtitle: 'Appearance, background monitoring, and updates.' },
 ] as const;
 type Page = typeof navigation[number]['id'];
+export type ActivityTab = 'apps' | 'history' | 'alerts';
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: boolean }> {
   state = { error: false }; static getDerivedStateFromError() { return { error: true }; }
   render() { return this.state.error ? <main className="fatal"><h1>SysCtrl couldn’t display this page.</h1><p>Your hardware remains managed by your operating system.</p><button className="button primary" onClick={() => location.reload()}>Reload interface</button></main> : this.props.children; }
 }
 function Shell() {
-  const [page, setPage] = useState<Page>('overview'); const [settings, setSettings] = useState<Settings>(defaultSettings);
+  const [page, setPage] = useState<Page>('home'); const [activityTab, setActivityTab] = useState<ActivityTab>('apps');
+  const [settings, setSettings] = useState<Settings>(defaultSettings);
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null); const [specs, setSpecs] = useState<Specs | null>(null); const [specError, setSpecError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null); const { snapshot, error, history } = useMonitor(); const nav = navigation.find(n => n.id === page)!;
   const refreshCapabilities = useCallback(() => { void command<Capabilities>('get_capabilities').then(setCapabilities).catch(() => {}); }, []);
@@ -44,25 +46,28 @@ function Shell() {
   useEffect(() => { document.title = `${nav.label} · SysCtrl`; }, [nav.label]);
   useEffect(() => { window.scrollTo({ top: 0 }); }, [page]);
   const preview = demo || snapshot?.demo; const warnings = snapshot?.collectors.filter(c => c.status === 'stale' || c.status === 'unavailable') ?? [];
+  const openHistory = () => { setActivityTab('history'); setPage('activity'); };
   return <div className="app-shell">
     <a href="#main-content" className="skip-link">Skip to content</a>
-    <aside className="sidebar"><a href="#overview" className="brand" aria-label="SysCtrl overview" onClick={e => { e.preventDefault(); setPage('overview'); }}><span className="brand-mark"><Activity size={22} /></span><span>SysCtrl<small>Understand your system</small></span></a>
-      <span className="nav-label">WORKSPACE</span><nav aria-label="Main navigation">{navigation.map(n => <button key={n.id} aria-label={n.label} className={`nav-item ${page === n.id ? 'active' : ''}`} aria-current={page === n.id ? 'page' : undefined} onClick={() => setPage(n.id)}><n.icon size={18} /><span>{n.label}</span>{page === n.id && <span className="nav-indicator" />}</button>)}</nav>
-      <div className="sidebar-bottom"><button className="support-nav" aria-label="Support SysCtrl" onClick={() => setPage('settings')}><Heart size={17} /><span>Support SysCtrl</span><ChevronRight size={14} /></button><div className="sidebar-version"><span className="tiny-dot" /> Local & private<span>v0.2.0</span></div></div>
+    <aside className="sidebar"><a href="#home" className="brand" aria-label="SysCtrl home" onClick={e => { e.preventDefault(); setPage('home'); }}><span className="brand-mark"><ActivityIcon size={22} /></span><span>SysCtrl<small>A clearer view</small></span></a>
+      <span className="nav-label">YOUR COMPUTER</span><nav aria-label="Main navigation">{navigation.map(n => <button key={n.id} aria-label={n.label} title={n.label} className={`nav-item ${page === n.id ? 'active' : ''}`} aria-current={page === n.id ? 'page' : undefined} onClick={() => setPage(n.id)}><n.icon size={18} /><span>{n.label}</span>{n.id === 'tuning' && <small className="nav-pro">Soon</small>}{page === n.id && <span className="nav-indicator" />}</button>)}</nav>
+      <div className="sidebar-bottom"><div className="sidebar-version"><span className="tiny-dot" />On your device<span>v0.3.0</span></div></div>
     </aside>
-    <div className="main-shell"><header className="topbar"><div><span className="muted">Workspace</span><ChevronRight size={13} /><strong>{nav.label}</strong></div><div className="topbar-right"><span className={`live-status ${!snapshot ? 'offline' : ''}`}><span className="tiny-dot" />{preview ? 'Demo preview' : snapshot && !error ? 'Monitoring live' : 'Waiting for telemetry'}</span><button className="icon-button" aria-label="Report an issue" onClick={() => { void command('open_support', { destination: 'support' }).catch(e => setMessage(errorMessage(e))); }}><CircleHelp size={19} /></button></div></header>
-      <main id="main-content" tabIndex={-1} className="main-content"><div className="page-heading"><div><span className="eyebrow">{nav.label}</span><h1>{nav.title}</h1><p>{nav.subtitle}</p></div><span className="privacy-badge"><ShieldCheck size={15} />On this device</span></div>
+    <div className="main-shell"><header className="topbar"><div><span className="muted">Your computer</span><ChevronRight size={13} /><strong>{nav.label}</strong></div><div className="topbar-right"><span className={`live-status ${!snapshot || error ? 'offline' : ''}`}><span className="tiny-dot" />{preview ? 'Demo preview' : snapshot && !error ? 'Live readings' : 'Waiting for readings'}</span><button className="icon-button" aria-label="Report an issue" onClick={() => { void command('open_support', { destination: 'support' }).catch(e => setMessage(errorMessage(e))); }}><CircleHelp size={19} /></button></div></header>
+      <main id="main-content" tabIndex={-1} className="main-content"><div className="page-heading"><div><h1>{nav.title}</h1><p>{nav.subtitle}</p></div></div>
         {preview && <div className="notice demo" role="status"><strong>Demo mode</strong> Synthetic sample data for interface preview. These are not readings from your computer.</div>}
-        {capabilities?.experimental && <div className="notice warning">{capabilities.platform} support is experimental. Core monitoring is implemented; hardware validation is pending.</div>}
+        {capabilities?.experimental && <div className="notice warning">{capabilities.platform} support is in preview. Some readings depend on your hardware and driver.</div>}
         {error && <div className="notice warning" role="alert">{error}</div>}
-        {warnings.length > 0 && <div className="notice warning">{warnings.length} collector{warnings.length === 1 ? '' : 's'} unavailable or stale. Other readings continue updating.<details><summary>Show sensor details</summary>{warnings.map(w => <p key={w.id}>{w.id.startsWith('gpu:') ? 'GPU' : w.id} · {w.message}</p>)}</details></div>}
-        {page === 'overview' && <Overview snapshot={snapshot} specs={specs} history={history} onHistory={() => setPage('history')} />}
-        {page === 'processes' && <Processes />}
-        {page === 'hardware' && <Hardware specs={specs} snapshot={snapshot} error={specError} onRetry={fetchSpecs} />}
-        {page === 'history' && <History snapshot={snapshot} history={history} />}
-        {page === 'alerts' && <Alerts settings={settings} onSaved={setSettings} onMessage={setMessage} />}
-        {page === 'settings' && <SettingsPanel settings={settings} capabilities={capabilities} onSaved={setSettings} onMessage={setMessage} refreshCapabilities={refreshCapabilities} />}
-        <footer className="app-footer"><span>SysCtrl · Built for a clearer view</span><span>{snapshot ? `Last sample ${new Date(snapshot.timestamp_ms).toLocaleTimeString()}` : 'No sample received'}</span></footer>
+        {warnings.length > 0 && <details className="sensor-notice"><summary>{warnings.length} sensor group{warnings.length === 1 ? '' : 's'} temporarily unavailable</summary><p>Other readings continue updating.</p>{warnings.map(w => <p key={w.id}>{w.id.startsWith('gpu:') ? 'Graphics' : w.id} · {w.message}</p>)}</details>}
+        <Suspense fallback={<div className="panel empty-state" role="status">Opening {nav.label.toLowerCase()}…</div>}>
+          {page === 'home' && <Overview snapshot={snapshot} specs={specs} history={history} onHistory={openHistory} onStorage={() => setPage('storage')} specError={specError} onRetrySpecs={fetchSpecs} />}
+          {page === 'activity' && <Activity tab={activityTab} onTab={setActivityTab} snapshot={snapshot} history={history} settings={settings} onSaved={setSettings} onMessage={setMessage} />}
+          {page === 'storage' && <Storage snapshot={snapshot} history={history} />}
+          {page === 'tuning' && <Tuning snapshot={snapshot} capabilities={capabilities} />}
+          {page === 'support' && <Support onMessage={setMessage} />}
+          {page === 'settings' && <SettingsPanel settings={settings} capabilities={capabilities} onSaved={setSettings} onMessage={setMessage} refreshCapabilities={refreshCapabilities} />}
+        </Suspense>
+        <footer className="app-footer"><span>SysCtrl · Your data stays on this device</span><span>{snapshot ? `Last reading ${new Date(snapshot.timestamp_ms).toLocaleTimeString()}` : 'No readings received'}</span></footer>
       </main>
     </div>
     {message && <div className="toast" role="status">{message}<button className="icon-button" onClick={() => setMessage(null)} aria-label="Dismiss message">×</button></div>}

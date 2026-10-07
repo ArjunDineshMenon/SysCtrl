@@ -3851,7 +3851,7 @@ dependencies = [
 
 [[package]]
 name = "sysctrl"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "battery",
@@ -3871,6 +3871,7 @@ dependencies = [
  "tempfile",
  "tiny_http",
  "tokio",
+ "windows 0.61.3",
 ]
 
 [[package]]

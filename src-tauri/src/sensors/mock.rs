@@ -69,6 +69,13 @@ impl CpuSensor for MockCpuSensor {
             temp_celsius: Some(temp_celsius),
             freq_mhz: Some(freq_mhz),
             core_count: 8,
+            cores: (0..8)
+                .map(|index| crate::sensors::CpuCoreReading {
+                    index,
+                    usage_percent: Some(lerp(10.0, 90.0, sine01(30., index as f64)) as f32),
+                    freq_mhz: Some(freq_mhz),
+                })
+                .collect(),
         })
     }
 }

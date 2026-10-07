@@ -6,7 +6,7 @@ export default function Alerts({ settings, onSaved, onMessage }: { settings: Set
   const [thresholds, setThresholds] = useState(settings.alerts); const [history, setHistory] = useState<AlertEvent[]>([]); const [error, setError] = useState<string | null>(null); const [saving, setSaving] = useState(false);
   useEffect(() => { setThresholds(settings.alerts); }, [settings.alerts]);
   useEffect(() => {
-    let active = true; const poll = () => { void command<AlertEvent[]>('get_alert_history').then(list => { if (active) setHistory(list); }).catch(e => { if (active) setError(errorMessage(e)); }); };
+    let active = true; const poll = () => { if (document.hidden) return; void command<AlertEvent[]>('get_alert_history').then(list => { if (active) setHistory(list); }).catch(e => { if (active) setError(errorMessage(e)); }); };
     poll(); const timer = setInterval(poll, 5000); return () => { active = false; clearInterval(timer); };
   }, []);
   async function save() { setSaving(true); setError(null); const next = { ...settings, alerts: thresholds };

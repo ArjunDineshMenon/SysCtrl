@@ -9,7 +9,7 @@ mod gpu_amd;
 mod gpu_apple;
 #[cfg(target_os = "linux")]
 mod gpu_intel;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod gpu_nvidia;
 pub mod mock;
 
@@ -17,11 +17,18 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct CpuCoreReading {
+    pub index: u32,
+    pub usage_percent: Option<f32>,
+    pub freq_mhz: Option<u32>,
+}
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct CpuReading {
     pub usage_percent: Option<f32>,
     pub temp_celsius: Option<f32>,
     pub freq_mhz: Option<u32>,
     pub core_count: u32,
+    pub cores: Vec<CpuCoreReading>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GpuReading {
@@ -70,6 +77,8 @@ pub struct ProcessReading {
     pub cpu_percent: f32,
     pub memory_mb: f32,
     pub state: String,
+    pub start_time: u64,
+    pub can_terminate: bool,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NetworkReading {
@@ -181,7 +190,14 @@ pub fn probe_gpus() -> Vec<Box<dyn GpuSensor>> {
         }
         gpus
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    {
+        gpu_nvidia::NvidiaGpuSensor::probe()
+            .into_iter()
+            .map(|gpu| Box::new(gpu) as Box<dyn GpuSensor>)
+            .collect()
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
         vec![]
     }

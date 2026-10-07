@@ -1,17 +1,95 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-test('website routes render honest release and payment states', async ({ page }) => {
-  const errors: string[] = []; page.on('pageerror', e => errors.push(e.message));
-  for (const path of ['/', '/downloads/', '/donate/', '/docs/', '/roadmap/', '/changelog/', '/privacy/', '/terms/', '/support/']) {
-    const response = await page.goto(`http://127.0.0.1:4321${path}`); expect(response?.status()).toBe(200);
+import { readFileSync } from 'node:fs';
+
+const release = JSON.parse(readFileSync(new URL('../../public/releases.json', import.meta.url), 'utf8')) as {
+  channel: string;
+  downloads: { platform: string; arch: string; format: string; url: string; sha256: string }[];
+};
+const product = JSON.parse(readFileSync(new URL('../../public/product.json', import.meta.url), 'utf8')) as {
+  donation_qr?: { image_path: string; recipient_name: string; upi_id: string } | null;
+};
+const routes = ['', 'downloads/', 'donate/', 'docs/', 'roadmap/', 'changelog/', 'privacy/', 'terms/', 'support/'];
+
+test('every page loads accessibly under the GitHub project base', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  for (const route of routes) {
+    const response = await page.goto(route);
+    expect(response?.status(), route).toBe(200);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-    const results = await new AxeBuilder({ page }).analyze(); expect(results.violations.filter(v => ['serious','critical'].includes(v.impact || '')), path).toEqual([]);
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', `https://arjundineshmenon.github.io/SysCtrl/${route}`);
+    const accessibility = await new AxeBuilder({ page }).analyze();
+    expect(accessibility.violations.filter(v => ['serious', 'critical'].includes(v.impact ?? '')), route).toEqual([]);
+    for (const path of await page.locator('a[href^="/"]').evaluateAll(links => links.map(link => link.getAttribute('href')!))) {
+      expect(path, `${route}: ${path}`).toMatch(/^\/SysCtrl\//);
+    }
   }
-  await page.goto('http://127.0.0.1:4321/donate/'); await expect(page.getByText('Checkout is not active yet.')).toBeVisible();
-  await page.goto('http://127.0.0.1:4321/downloads/'); await expect(page.getByText('Release validation pending')).toBeVisible(); expect(errors).toEqual([]);
+  expect(errors).toEqual([]);
 });
-test('home screenshot is available and navigation works', async ({ page }) => {
-  await page.goto('http://127.0.0.1:4321/'); await expect(page.getByRole('img')).toBeVisible();
-  expect(await page.getByRole('img').evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBeTruthy();
-  await page.getByRole('link', { name: 'Get SysCtrl' }).click(); await expect(page).toHaveURL(/downloads/);
+
+test('the operating system and architecture chooser only offers published artifacts', async ({ page }) => {
+  await page.goto('downloads/');
+  for (const [platform, label] of [['windows', 'Windows'], ['linux', 'Linux'], ['macos', 'macOS']]) {
+    const choice = page.getByRole('button', { name: label, exact: true });
+    await choice.click();
+    await expect(choice).toHaveAttribute('aria-pressed', 'true');
+    const panel = page.locator(`[data-download-panel="${platform}"]`);
+    await expect(panel).toBeVisible();
+    const artifacts = release.downloads.filter(d => d.platform === platform);
+    if (artifacts.length === 0) {
+      await expect(panel.getByText('No public build yet')).toBeVisible();
+      await expect(panel.getByRole('link', { name: /^Download / })).toHaveCount(0);
+    } else {
+      if (release.channel !== 'stable') {
+        await expect(panel.getByText('Unsigned development preview.')).toBeVisible();
+        await expect(panel.getByText(/These installers are unsigned. macOS builds are not notarized./)).toBeVisible();
+      }
+      for (const arch of [...new Set(artifacts.map(d => d.arch))]) {
+        await panel.getByLabel('Your processor architecture').selectOption(arch);
+        const visible = panel.locator('.download-option:visible');
+        await expect(visible).toHaveCount(artifacts.filter(d => d.arch === arch).length);
+        for (const artifact of artifacts.filter(d => d.arch === arch)) {
+          const option = visible.filter({ has: page.getByRole('link', { name: `Download ${artifact.format}`, exact: false }) });
+          await expect(option.getByRole('link', { name: /^Download / })).toHaveAttribute('href', artifact.url);
+          await option.getByText('Verify this download').click();
+          await expect(option.locator('code')).toHaveText(artifact.sha256);
+        }
+      }
+    }
+  }
+  await expect(page.getByText('Overclocking, undervolting, fan writes, and partition changes are not included in these builds. Core monitoring is free.')).toBeVisible();
+});
+
+test('the home product preview and donation state are truthful', async ({ page }) => {
+  const failures: string[] = [];
+  page.on('response', response => { if (response.status() >= 400) failures.push(response.url()); });
+  await page.goto('');
+  const screenshot = page.getByRole('img', { name: /SysCtrl Home showing/ });
+  await expect(screenshot).toBeVisible();
+  expect(await screenshot.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBeTruthy();
+  await page.getByRole('link', { name: 'Find your download' }).click();
+  await expect(page).toHaveURL(/\/SysCtrl\/downloads\/$/);
+  await page.getByRole('link', { name: 'Support us' }).click();
+  if (product.donation_qr?.image_path) {
+    await expect(page.getByRole('img', { name: /UPI donation QR code/ })).toBeVisible();
+    await expect(page.getByLabel('UPI ID')).toHaveValue(product.donation_qr.upi_id);
+  } else {
+    await expect(page.getByText('The donation QR is on its way.')).toBeVisible();
+  }
+  await expect(page.getByRole('link', { name: 'Share feedback on GitHub' })).toBeVisible();
+  expect(failures).toEqual([]);
+});
+
+test('small screens retain usable navigation and have no horizontal overflow', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  for (const route of ['', 'downloads/', 'donate/', 'docs/']) {
+    await page.goto(route);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), route).toBeTruthy();
+    await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Download', exact: true })).toBeVisible();
+    const accessibility = await new AxeBuilder({ page }).analyze();
+    expect(accessibility.violations.filter(v => ['serious', 'critical'].includes(v.impact ?? '')), route).toEqual([]);
+  }
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Download', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'macOS', exact: true })).toBeVisible();
 });

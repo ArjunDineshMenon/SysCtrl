@@ -1,0 +1,13 @@
+import { Gauge, Monitor, ShieldCheck, SlidersHorizontal } from 'lucide-react';
+import type { Capabilities, Snapshot } from '../types';
+import { number } from '../format';
+export default function Tuning({ snapshot, capabilities }: { snapshot: Snapshot | null; capabilities: Capabilities | null }) {
+  return <>
+    <section className="panel tuning-intro"><span className="badge neutral">Pro · In development</span><h2>More control, when it’s ready.</h2><p>Overclocking, undervolting, and saved hardware profiles are planned for SysCtrl Pro. These controls are not available in this version, and Pro is not yet for sale.</p></section>
+    <div className="section-heading"><h2>What SysCtrl can read</h2><span className="muted">{capabilities?.platform ?? 'This device'} · Read-only</span></div>
+    <section className="panel"><div className="panel-heading"><h2><Gauge size={18} />Processor</h2><span className="badge neutral">Monitoring</span></div><dl className="details"><div><dt>Current clock</dt><dd>{number(snapshot?.cpu.freq_mhz, ' MHz')}</dd></div><div><dt>Temperature</dt><dd>{number(snapshot?.cpu.temp_celsius, '°C')}</dd></div><div><dt>Clock & voltage controls</dt><dd>Not implemented</dd></div></dl></section>
+    <div className="hardware-grid tuning-devices">{snapshot?.gpus.map(g => <section className="panel" key={g.id}><div className="panel-heading"><h2><Monitor size={18} />{g.name}</h2></div><dl className="details"><div><dt>Current clock</dt><dd>{number(g.clock_mhz, ' MHz')}</dd></div><div><dt>Temperature</dt><dd>{number(g.temp_celsius, '°C')}</dd></div><div><dt>Clock & voltage controls</dt><dd>Not implemented</dd></div></dl></section>)}</div>
+    {!snapshot?.gpus.length && <p className="panel-note">No supported graphics readings are available. Reading a sensor does not mean its hardware supports tuning.</p>}
+    <section className="panel tuning-roadmap"><div className="panel-heading"><h2><SlidersHorizontal size={18} />Planned for Pro</h2></div><div className="feature-list"><div><strong>Overclocking & power limits</strong><p>Adjust supported hardware within tested limits.</p></div><div><strong>Undervolting</strong><p>Explore supported voltage and frequency settings with comparisons.</p></div><div><strong>Profiles & fan curves</strong><p>Save settings, compare results, and restore defaults.</p></div><div><strong>Stability comparisons</strong><p>Record user-started tests and understand what changed.</p></div></div><p className="panel-note"><ShieldCheck size={14} /> Each feature needs a tested hardware and driver combination. No settings are applied at startup or changed by this preview.</p></section>
+  </>;
+}

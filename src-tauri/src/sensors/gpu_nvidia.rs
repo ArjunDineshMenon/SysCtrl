@@ -1,30 +1,49 @@
 // NVIDIA GPU sensor implementation using nvml-wrapper
 // Provides multi-GPU support with cached device names and graceful NVML init failure handling.
 
-#[cfg(target_os = "linux")]
 use crate::sensors::{GpuReading, GpuSensor};
-#[cfg(target_os = "linux")]
 use anyhow::{Context, Result};
-#[cfg(target_os = "linux")]
 use nvml_wrapper::enum_wrappers::device::TemperatureSensor;
-#[cfg(target_os = "linux")]
 use nvml_wrapper::Nvml;
+
+#[cfg(target_os = "linux")]
+fn initialize_nvml() -> Result<Nvml, nvml_wrapper::error::NvmlError> {
+    Nvml::init()
+}
+#[cfg(target_os = "windows")]
+fn initialize_nvml() -> Result<Nvml, nvml_wrapper::error::NvmlError> {
+    // Use documented driver locations, never the application's working directory.
+    let candidates = [
+        std::env::var_os("SystemRoot")
+            .map(|root| std::path::PathBuf::from(root).join("System32/nvml.dll")),
+        std::env::var_os("ProgramW6432")
+            .map(|root| std::path::PathBuf::from(root).join("NVIDIA Corporation/NVSMI/nvml.dll")),
+    ];
+    for path in candidates
+        .into_iter()
+        .flatten()
+        .filter(|path| path.is_file())
+    {
+        if let Ok(nvml) = Nvml::builder().lib_path(path.as_os_str()).init() {
+            return Ok(nvml);
+        }
+    }
+    Err(nvml_wrapper::error::NvmlError::NotFound)
+}
 
 /// NVIDIA GPU sensor using NVML (NVIDIA Management Library).
 /// Each instance wraps a single GPU device and caches its name at probe time.
-#[cfg(target_os = "linux")]
 pub struct NvidiaGpuSensor {
     nvml: std::sync::Arc<Nvml>,
     device_uuid: String,
     cached_name: String,
 }
 
-#[cfg(target_os = "linux")]
 impl NvidiaGpuSensor {
     /// Probe all available NVIDIA GPUs and return a sensor for each.
     /// Returns empty Vec if NVML initialization fails (e.g., no NVIDIA driver).
     pub fn probe() -> Vec<Self> {
-        let nvml = match Nvml::init() {
+        let nvml = match initialize_nvml() {
             Ok(n) => std::sync::Arc::new(n),
             Err(_) => return vec![],
         };
@@ -60,7 +79,6 @@ impl NvidiaGpuSensor {
     }
 }
 
-#[cfg(target_os = "linux")]
 impl GpuSensor for NvidiaGpuSensor {
     fn read(&self) -> Result<GpuReading> {
         // Only the device handle lookup itself is treated as a hard failure —

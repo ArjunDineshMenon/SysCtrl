@@ -1,44 +1,54 @@
 import type { Snapshot } from './types';
 export interface Point { time: number; value: number | null }
-export interface Metric { key: string; label: string; unit: string; max?: number; color: string; value: number | null; time: number }
+export interface Metric { key: string; label: string; unit: string; max?: number; maxGapMs?: number; color: string; value: number | null; time: number; group: 'processor' | 'memory' | 'graphics' | 'storage' | 'network' }
 export function snapshotMetrics(s: Snapshot): Metric[] {
   const at = (id: string) => s.collectors.find(c => c.id === id)?.sampled_at_ms ?? s.timestamp_ms;
   const metrics: Metric[] = [
-    { key: 'cpu:usage', label: 'CPU usage', unit: '%', max: 100, color: 'blue', value: s.cpu.usage_percent, time: at('cpu') },
-    { key: 'cpu:temp', label: 'CPU temperature', unit: '°C', max: 120, color: 'orange', value: s.cpu.temp_celsius, time: at('cpu') },
-    { key: 'cpu:clock', label: 'CPU frequency', unit: 'MHz', color: 'blue', value: s.cpu.freq_mhz, time: at('cpu') },
-    { key: 'ram:usage', label: 'Memory usage', unit: '%', max: 100, color: 'purple', value: s.ram.percent, time: at('telemetry') },
+    { key: 'cpu:usage', group: 'processor', label: 'CPU usage', unit: '%', max: 100, color: 'blue', value: s.cpu.usage_percent, time: at('cpu') },
+    { key: 'cpu:temp', group: 'processor', label: 'CPU temperature', unit: '°C', max: 120, color: 'orange', value: s.cpu.temp_celsius, time: at('cpu') },
+    { key: 'cpu:clock', group: 'processor', label: 'CPU frequency', unit: 'MHz', color: 'blue', value: s.cpu.freq_mhz, time: at('cpu') },
+    { key: 'ram:usage', group: 'memory', label: 'Memory usage', unit: '%', max: 100, color: 'purple', value: s.ram.percent, time: at('telemetry') },
   ];
   for (const g of s.gpus) {
-    metrics.push({ key: `${g.id}:usage`, label: `${g.name} · Usage`, unit: '%', max: 100, color: 'green', value: g.usage_percent, time: at(g.id) },
-      { key: `${g.id}:temp`, label: `${g.name} · Temperature`, unit: '°C', max: 120, color: 'orange', value: g.temp_celsius, time: at(g.id) });
+    metrics.push({ key: `${g.id}:usage`, group: 'graphics', label: `${g.name} · Usage`, unit: '%', max: 100, color: 'green', value: g.usage_percent, time: at(g.id) },
+      { key: `${g.id}:temp`, group: 'graphics', label: `${g.name} · Temperature`, unit: '°C', max: 120, color: 'orange', value: g.temp_celsius, time: at(g.id) });
   }
-  for (const d of s.disks) metrics.push({ key: `${d.id}:usage`, label: `${d.mount || d.device} · Storage`, unit: '%', max: 100, color: 'blue', value: d.total_bytes ? d.used_bytes / d.total_bytes * 100 : null, time: at('disks') });
+  for (const d of s.disks) metrics.push(
+    { key: `${d.id}:usage`, group: 'storage', maxGapMs: 6500, label: `${d.mount || d.device} · Space used`, unit: '%', max: 100, color: 'blue', value: d.total_bytes ? d.used_bytes / d.total_bytes * 100 : null, time: at('disks') },
+    { key: `${d.id}:read`, group: 'storage', maxGapMs: 6500, label: `${d.mount || d.device} · Reading`, unit: ' MB/s', color: 'blue', value: d.read_rate_mbps, time: at('disks') },
+    { key: `${d.id}:write`, group: 'storage', maxGapMs: 6500, label: `${d.mount || d.device} · Writing`, unit: ' MB/s', color: 'purple', value: d.write_rate_mbps, time: at('disks') });
+  for (const n of s.networks) metrics.push(
+    { key: `${n.id}:receive`, group: 'network', label: `${n.name} · Receiving`, unit: ' KiB/s', color: 'blue', value: n.received_bytes_per_sec == null ? null : n.received_bytes_per_sec / 1024, time: at('telemetry') },
+    { key: `${n.id}:send`, group: 'network', label: `${n.name} · Sending`, unit: ' KiB/s', color: 'purple', value: n.transmitted_bytes_per_sec == null ? null : n.transmitted_bytes_per_sec / 1024, time: at('telemetry') });
   return metrics;
 }
 export class HistoryStore {
-  private buffers = new Map<string, { points: Point[]; index: number; lastTime: number }>();
-  constructor(private readonly capacity = 3600) {}
+  private buffers = new Map<string, { points: Point[]; index: number; lastTime: number; known: number }>();
+  constructor(private readonly capacity = 3600, private readonly maxSeries = 96) {}
   add(key: string, point: Point) {
-    const buffer = this.buffers.get(key) ?? { points: [], index: 0, lastTime: -1 };
+    let buffer = this.buffers.get(key);
+    if (!buffer) {
+      if (this.buffers.size >= this.maxSeries) this.buffers.delete(this.buffers.keys().next().value!);
+      buffer = { points: [], index: 0, lastTime: -1, known: 0 };
+    }
     if (point.time <= buffer.lastTime) return;
     const value = point.value !== null && Number.isFinite(point.value) ? point.value : null;
     if (buffer.points.length < this.capacity) buffer.points.push({ ...point, value });
-    else { buffer.points[buffer.index] = { ...point, value }; buffer.index = (buffer.index + 1) % this.capacity; }
+    else { if (buffer.points[buffer.index].value !== null) buffer.known--; buffer.points[buffer.index] = { ...point, value }; buffer.index = (buffer.index + 1) % this.capacity; }
+    if (value !== null) buffer.known++;
     buffer.lastTime = point.time; this.buffers.set(key, buffer);
   }
   addSnapshot(snapshot: Snapshot) {
     const active = new Set<string>();
-    for (const m of snapshotMetrics(snapshot)) {
+    for (const m of snapshotMetrics(snapshot).slice(0, this.maxSeries)) {
       active.add(m.key);
       this.add(m.key, { time: m.value === null ? snapshot.timestamp_ms : m.time, value: m.value });
     }
-    // Disappearing devices retain a visible gap, never an indefinitely held value.
+    // A disappearing device leaves a gap. Empty buffers are discarded without scanning all their points.
     for (const key of this.buffers.keys()) {
       if (!active.has(key)) this.add(key, { time: snapshot.timestamp_ms, value: null });
       const buffer = this.buffers.get(key)!;
-      const points = this.points(key); if (points.length && points.every(p => p.value === null)) this.buffers.delete(key);
-      if (snapshot.timestamp_ms - buffer.lastTime > 3_600_000) this.buffers.delete(key);
+      if (buffer.known === 0) this.buffers.delete(key);
     }
   }
   points(key: string, since = 0): Point[] {
@@ -47,10 +57,10 @@ export class HistoryStore {
     return points.filter(p => p.time >= since);
   }
 }
-export function chartSegments(points: Point[], start: number, end: number, max: number, width = 600, height = 120): string[] {
+export function chartSegments(points: Point[], start: number, end: number, max: number, width = 600, height = 120, maxGapMs = 3500): string[] {
   const groups: Point[][] = []; let segment: Point[] = []; let previous: number | null = null;
   for (const point of points) {
-    if (point.value === null || (previous !== null && point.time - previous > 3500)) { if (segment.length) groups.push(segment); segment = []; }
+    if (point.value === null || (previous !== null && point.time - previous > maxGapMs)) { if (segment.length) groups.push(segment); segment = []; }
     if (point.value !== null) segment.push(point);
     previous = point.time;
   }

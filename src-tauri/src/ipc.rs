@@ -64,6 +64,54 @@ pub async fn get_system_specs() -> Result<crate::specs::SystemSpecs, AppError> {
         .map_err(|e| AppError::new("collection_failed", e.to_string()))
 }
 #[tauri::command]
+pub fn get_storage_scan(
+    state: tauri::State<'_, crate::storage::StorageAnalyzer>,
+) -> Option<crate::storage::StorageScan> {
+    state.report()
+}
+#[tauri::command]
+pub fn cancel_storage_scan(
+    state: tauri::State<'_, crate::storage::StorageAnalyzer>,
+    scan_id: u64,
+) -> bool {
+    state.cancel(scan_id)
+}
+#[tauri::command]
+pub async fn start_storage_scan(
+    app: AppHandle,
+) -> Result<Option<crate::storage::StorageScan>, AppError> {
+    let state = app.state::<crate::storage::StorageAnalyzer>();
+    if state.report().is_some_and(|scan| scan.status == "running")
+        || state.choosing.swap(true, Ordering::Relaxed)
+    {
+        return Err(AppError::new(
+            "scan_busy",
+            "A folder scan or folder selection is already active",
+        ));
+    }
+    let dialog_app = app.clone();
+    let selected = tauri::async_runtime::spawn_blocking(move || {
+        dialog_app
+            .dialog()
+            .file()
+            .set_title("Choose a folder to analyze")
+            .blocking_pick_folder()
+    })
+    .await;
+    state.choosing.store(false, Ordering::Relaxed);
+    let selected = selected.map_err(|e| AppError::new("scan_failed", e.to_string()))?;
+    let Some(path) = selected else {
+        return Ok(None);
+    };
+    let path = path
+        .into_path()
+        .map_err(|_| AppError::new("scan_failed", "This location is not a local folder"))?;
+    state
+        .start(path)
+        .map(Some)
+        .map_err(|e| AppError::new("scan_failed", e))
+}
+#[tauri::command]
 pub fn get_settings(state: tauri::State<'_, AppState>) -> Settings {
     state
         .settings
@@ -122,6 +170,13 @@ pub async fn get_process_list(app: AppHandle) -> Result<Vec<ProcessReading>, App
     .map_err(|e| AppError::new("collection_failed", e.to_string()))
 }
 #[tauri::command]
+pub async fn end_process(pid: u32, start_time: u64) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || crate::processes::end_process(pid, start_time))
+        .await
+        .map_err(|e| AppError::new("end_failed", e.to_string()))?
+        .map_err(|e| AppError::new(e.code, e.message))
+}
+#[tauri::command]
 pub fn set_fan_speed(device_id: String, percent: u8) -> Result<(), AppError> {
     let _ = (device_id, percent);
     Err(AppError::new(
@@ -133,8 +188,10 @@ pub fn set_fan_speed(device_id: String, percent: u8) -> Result<(), AppError> {
 pub fn get_capabilities(state: tauri::State<'_, AppState>) -> serde_json::Value {
     let product: serde_json::Value =
         serde_json::from_str(include_str!("../../public/product.json")).unwrap_or_default();
-    serde_json::json!({ "platform": std::env::consts::OS, "experimental": !cfg!(target_os = "linux"),
-        "fan_control": false, "gpu_sensors": cfg!(target_os = "linux"), "updates_configured": product["updates_configured"],
+    serde_json::json!({ "platform": std::env::consts::OS, "experimental": !cfg!(target_os = "windows"),
+        "fan_control": false, "gpu_sensors": cfg!(any(target_os = "linux", target_os = "windows")), "storage_analyzer": true,
+        "overclocking": false, "undervolting": false, "partition_writes": false,
+        "updates_configured": product["updates_configured"],
         "metrics_status": *state.metrics_status.lock().unwrap_or_else(|e| e.into_inner()),
         "settings_warning": *state.settings_warning.lock().unwrap_or_else(|e| e.into_inner()),
         "tray_available": state.tray_available.load(Ordering::Relaxed) })
@@ -227,14 +284,15 @@ pub async fn export_file(app: AppHandle, name: String, contents: String) -> Resu
 pub fn start_polling_loop(app: &AppHandle, collectors: Collectors) {
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_secs(1));
-        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
-            interval.tick().await;
             let state = handle.state::<AppState>();
             if state.stop.load(Ordering::Relaxed) {
                 break;
             }
+            let background = handle.get_webview_window("main").is_some_and(|window| {
+                !window.is_visible().unwrap_or(true) || window.is_minimized().unwrap_or(false)
+            });
+            collectors.set_background(background);
             let snapshot = collectors.snapshot();
             let thresholds = state
                 .settings
@@ -273,6 +331,7 @@ pub fn start_polling_loop(app: &AppHandle, collectors: Collectors) {
             if let Err(e) = handle.emit("sysctrl://snapshot", snapshot) {
                 log::warn!("Snapshot delivery failed: {e}");
             }
+            tokio::time::sleep(Duration::from_secs(if background { 3 } else { 1 })).await;
         }
     });
 }

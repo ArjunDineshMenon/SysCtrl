@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { chartSegments, type Point } from '../history';
 import { number } from '../format';
-interface Props { points: Point[]; start: number; end: number; max?: number; color?: string; label: string; unit: string; compact?: boolean }
-export default function Chart({ points, start, end, max, color = 'blue', label, unit, compact = false }: Props) {
+interface Props { points: Point[]; start: number; end: number; max?: number; maxGapMs?: number; color?: string; label: string; unit: string; compact?: boolean }
+export default function Chart({ points, start, end, max, maxGapMs = 3500, color = 'blue', label, unit, compact = false }: Props) {
   const [hover, setHover] = useState<number | null>(null);
   const ceiling = max ?? points.reduce((highest, p) => Math.max(highest, p.value ?? 0), 1) * 1.2;
-  const paths = chartSegments(points, start, end, ceiling);
+  const paths = chartSegments(points, start, end, ceiling, 600, 120, maxGapMs);
   const nearest = hover === null ? null : points.reduce<Point | null>((best, point) => !best || Math.abs(point.time - hover) < Math.abs(best.time - hover) ? point : best, null);
   const time = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   return <div className={`chart ${color} ${compact ? 'compact' : ''}`}>

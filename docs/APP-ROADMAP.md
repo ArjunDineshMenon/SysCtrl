@@ -1,38 +1,36 @@
-# SysCtrl app roadmap
+# SysCtrl product roadmap
 
-## Current implementation: 0.2.0 development preview
+SysCtrl is a minimal PC companion with a free, account-free monitoring core and optional donations. Windows is the primary commercial target. Linux monitoring remains available and macOS is experimental. The public beta is a meaningful first release, not feature parity with every hardware and partition utility.
 
-The desktop has a new React/TypeScript interface with restrained colors, readable tables, keyboard focus states, and light/dark/system themes. Overview, Processes, Hardware, History, Alerts, and Settings share one layout.
+## Version 0.3.0 beta
 
-Core telemetry runs locally. Independent Rust workers isolate slow or failed hardware reads. Missing readings remain unavailable; timestamped caches expire, failed collectors back off, and GPU discovery reconciles stable identities in the background. History and worker counts are bounded.
+- Home: CPU, memory, graphics, and network summaries; expandable per-core CPU, cooling, and hardware details; selection for multiple GPUs.
+- Activity: apps, session history, and alerts in focused tabs. Search/sort, exported CSV, sustained local alert thresholds, and clear sampling gaps.
+- Storage: mounted volume capacity and activity plus a native-selected, read-only folder space analyzer with progress, stop, largest files/folders, and explicit partial results.
+- Tuning: truthful capability information. No fake sliders, payment wall, or hardware writes.
+- Support: shared donation configuration and support/release links. A GPay QR requires the actual owner-provided asset and recipient data.
+- Settings: themes, optional startup/tray behavior, diagnostics review, optional loopback metrics. Monitoring stays local.
 
-Preferences persist atomically. Alerts use sustained thresholds, hysteresis, cooldowns, and stable device IDs; missed intervals after sleep do not count toward sustained crossings. CSV and diagnostic exports use native Save dialogs. Diagnostics redact hostnames, paths, network/process names, and hardware IDs. Startup, tray behavior, and the loopback metrics exporter are opt-in.
+Separate collector workers isolate slow drivers. Polling slows when hidden/minimized; battery probes run independently. Charts only render active sections and histories/logs/scan results stay bounded. Lightweight targets are median idle CPU below 1%, total process-tree memory below 200 MB, and usable startup below 3 seconds on a published reference machine. These are targets until measured, not current marketing claims.
 
-Linux retains available CPU thermal, AMD/Intel/NVIDIA/Asahi graphics, and fan readings. Windows and macOS share real read-only CPU, memory, process, storage, network, and available battery telemetry. Their richer hardware providers and distribution remain experimental. Unsupported details are labeled unavailable.
+## Stable monitoring release
 
-## Next: prove the Linux release
+Complete [RELEASE-GATES.md](RELEASE-GATES.md): Windows/Linux/macOS physical hardware and clean install matrices, sleep/hotplug/error cases, accessibility, notification delivery, 24-hour soak, and published resource measurements. Sign Windows installers; sign/notarize macOS bundles. Configure and test signed updates. Add native Intel/AMD Windows and macOS hardware providers with a documented compatibility table.
 
-1. Run the physical-hardware matrix in [release gates](RELEASE-GATES.md), including Intel, AMD, and NVIDIA drivers; compare values against OS tools with matching intervals.
-2. Validate hotplug, suspend/resume, unreadable sensors, notification delivery, occupied metrics ports, tray behavior, and startup on supported desktops.
-3. Build installers on the oldest advertised distribution. Test clean install, upgrade, uninstall, and missing dependencies. WSL validates Linux code and basic OS telemetry; it does not certify physical sensors or desktop integration.
-4. Complete keyboard/screen-reader checks and 200% scaling. Run a 24-hour soak and publish measured CPU, memory, and startup results.
-5. Recruit a small beta hardware cohort, fix reported defects, then configure signed updates and publish a versioned compatibility table.
+Next useful free additions include notification test/mute, supported startup-app inspection, localization, long-session recording with explicit retention, and better hardware metadata where the OS exposes it. Keep common actions readable and put advanced details behind expansion.
 
-Do not call the app production-ready until these gates have evidence. Keep the public download channel closed until candidate artifacts pass them.
+## Tuning Pro
 
-## Useful app additions after the beta
+Overclocking, undervolting, and fan profiles require separate vendor/platform adapters and an authenticated, narrowly scoped privileged helper. Detect capabilities per device. Validate limits, read back every change, restore known settings on timeout/crash, and leave startup auto-apply disabled by default. Test recovery and driver changes on physical hardware before charging for supported controls. Sell guided profiles, convenience, and support only after that evidence exists.
 
-- Per-core CPU views and a graphics-device selector for multi-GPU computers.
-- Network and disk activity history, recording with a retention limit, and saved report sessions.
-- Alert profiles, disk-specific thresholds, and notification test/mute controls.
-- Better hardware names and tested DIMM metadata without recurring privileged probes.
-- Localization, configurable text density, and accessible chart alternatives.
-- Optional fan control only after a dedicated authorized helper, verified driver mapping, watchdog, and automatic-mode recovery are implemented and tested.
+## Storage Pro
 
-Expand platform coverage in order: native macOS providers and signed/notarized bundles, then native Windows GPU/thermal providers and signed installers. Require platform-specific evidence before advertising feature parity.
+Build a physical-disk/partition model with stable identities and a queued operation preview first. Stage supported create/delete/format/label/drive-letter and shrink/extend operations, then move/split/merge/align/clone and carefully scoped conversions. Boot disk, encrypted/dynamic disk, recovery, and bootable rescue support need separate testing and release gates. File-system support varies across platforms; do not promise every MiniTool operation immediately.
 
-## Later: distribution and funding
+Use exclusive access, backups, explicit target confirmation, and interruption/power-loss testing. A plan cannot promise general rollback after destructive filesystem changes. Test implementations against disposable disk images/virtual machines before touching user disks.
 
-Finish the download website after the app beta. Show versioned release notes, compatibility, checksums, and verified artifacts. Add owner-approved hosted donation links in the website and existing app support section. Keep core monitoring free and account-free. Consider paid recording/dashboard extras only after the free product is reliable.
+## Funding and distribution
 
-The current website is a draft; payment checkout and automatic updates are inactive. No payment credentials, signing keys, publishing, or deployment are part of this local implementation.
+The static website lives on GitHub Pages and installers live in GitHub Releases. OS/architecture choices come from a verified manifest with checksums. Donation configuration is shared by the app and site; no fabricated QR or payment-success screen exists.
+
+Later Stripe hosted checkout requires an approved owner account. Paid activation needs a server for verified webhooks and signed entitlements, plus cancellation/refund/offline behavior; Pages cannot run it. Keep payment secrets off the client. See [PUBLISHING.md](PUBLISHING.md) for release/deployment operations.

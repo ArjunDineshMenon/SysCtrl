@@ -1,4 +1,33 @@
-# Local validation: 0.2.0 preview
+# Validation: 0.3.0 beta
+
+Verified on 7 October 2026 in this workspace:
+
+| Check | Result |
+| --- | --- |
+| TypeScript / optimized UI build | Passed |
+| Frontend unit tests | 13 passed |
+| Desktop browser workflows | 8 passed; light/dark, six sections, tabs, scanner, task confirmation, 680px layout |
+| Website browser workflows | 4 passed; nine production routes under /SysCtrl/, mobile layout, navigation, downloads, and accessibility |
+| Release metadata tests | 4 passed; rejects stale version/tag, incorrect labels, duplicates, missing checksums, and external download URLs |
+| Shared QR asset integration test | Passed |
+| Native Rust tests | 20 Windows / 23 Ubuntu WSL passed |
+| Strict Clippy / formatting | Passed on Windows and WSL |
+| GitHub Actions workflow lint | Passed with actionlint 1.7.12 |
+| npm audit | 0 reported vulnerabilities |
+| Packaged native Windows | Passed real per-core telemetry, process list/protected end-task IPC, persistent settings, redacted diagnostics, loopback metrics/port conflicts, storage IPC, hardware-write gates, Support configuration fetch, and navigation |
+| Local Windows installer | NSIS built successfully, 3.44 MiB, unsigned |
+
+Native testing caught a packaged CSP error in the Support configuration fetch. Adding same-origin access to `connect-src` fixed it; the packaged check passed after rebuilding. No remote endpoints were added to the app's data connections.
+
+A short 25-second foreground observation including SysCtrl's WebView2 children measured median CPU about 0.05% of this machine, about 208 MiB private committed memory, and about 425 MiB summed working sets. Shared resident pages may be counted multiple times in summed working sets, and committed bytes are not resident RAM. This was a development check with a temporary debugger, not a soak or evidence that the total-memory target passes. Further memory/startup measurements and optimization remain required.
+
+End-task tests spawned and ended only their own harmless ping/sleep children. No existing user process was terminated. The seconds-resolution UI start time retains a theoretical same-second PID reuse case; Windows repeats identity/ownership/protection checks on one retained native handle. Unix TERM delivery remains subject to normal OS process races and permissions.
+
+Native folder picker/Save dialog interaction, OS notification delivery, clean install/upgrade/uninstall, macOS physical behavior, and the full hardware/soak/signing matrix still require manual validation. WSL code checks do not certify native Linux desktop integration. Advanced hardware controls, partition writes, paid licensing, Stripe, and signed updates remain unavailable. Donation data is unset until the owner supplies verified details.
+
+Remote build, publication, and live-site results will be recorded after the workflows run. See [RELEASE-GATES.md](RELEASE-GATES.md) and [PUBLISHING.md](PUBLISHING.md).
+
+## Earlier validation: 0.2.0 preview
 
 Verified on 4 October 2026 in this workspace:
 

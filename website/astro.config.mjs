@@ -1,2 +1,20 @@
 import { defineConfig } from 'astro/config';
-export default defineConfig({ output: 'static', trailingSlash: 'always', build: { inlineStylesheets: 'never' } });
+import { copyDonationAsset } from './scripts/donation-assets.mjs';
+const base = process.env.SITE_BASE_PATH || '/';
+export default defineConfig({
+  site: process.env.SITE_URL || 'https://arjundineshmenon.github.io',
+  base,
+  output: 'static',
+  trailingSlash: 'always',
+  build: { inlineStylesheets: 'never' },
+  integrations: [{
+    name: 'sysctrl-shared-donation-asset',
+    hooks: {
+      'astro:build:done': ({ dir }) => copyDonationAsset({
+        productUrl: new URL('../public/product.json', import.meta.url),
+        publicUrl: new URL('../public/', import.meta.url),
+        outputUrl: dir,
+      }),
+    },
+  }],
+});

@@ -4,7 +4,6 @@ use anyhow::Result;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::thread;
 
 /// Linux CPU sensor implementation that works across Intel, AMD Ryzen, and Apple Silicon (Asahi Linux).
 ///
@@ -154,19 +153,12 @@ impl LinuxCpuSensor {
 #[cfg(target_os = "linux")]
 impl CpuSensor for LinuxCpuSensor {
     fn read(&self) -> Result<CpuReading> {
-        let usage_percent = self.common.read()?.usage_percent;
+        let mut reading = self.common.read()?;
         let temp_celsius = self.read_temp_celsius();
         let freq_mhz = Self::read_freq_mhz();
-        let core_count = thread::available_parallelism()
-            .map(|n| n.get() as u32)
-            .unwrap_or(1);
-
-        Ok(CpuReading {
-            usage_percent,
-            temp_celsius,
-            freq_mhz,
-            core_count,
-        })
+        reading.temp_celsius = temp_celsius;
+        reading.freq_mhz = freq_mhz.or(reading.freq_mhz);
+        Ok(reading)
     }
 }
 

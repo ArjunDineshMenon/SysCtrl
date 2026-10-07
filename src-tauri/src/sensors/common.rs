@@ -2,7 +2,7 @@
 use super::*;
 use std::time::Instant;
 use std::{collections::HashMap, sync::Mutex};
-use sysinfo::{Disks, Networks, ProcessesToUpdate, System};
+use sysinfo::{Disks, Networks, System};
 
 pub fn disk_model(device: &str) -> Option<String> {
     #[cfg(target_os = "linux")]
@@ -46,6 +46,17 @@ impl CpuSensor for CommonCpu {
             .map_err(|_| anyhow::anyhow!("CPU state unavailable"))?;
         guard.0.refresh_cpu_all();
         let usage = guard.1.then(|| guard.0.global_cpu_usage());
+        let cores = guard
+            .0
+            .cpus()
+            .iter()
+            .enumerate()
+            .map(|(index, cpu)| CpuCoreReading {
+                index: index as u32,
+                usage_percent: guard.1.then(|| cpu.cpu_usage()),
+                freq_mhz: (cpu.frequency() > 0).then_some(cpu.frequency() as u32),
+            })
+            .collect();
         guard.1 = true;
         Ok(CpuReading {
             usage_percent: usage,
@@ -57,6 +68,7 @@ impl CpuSensor for CommonCpu {
                 .map(|c| c.frequency() as u32)
                 .filter(|n| *n > 0),
             temp_celsius: None,
+            cores,
         })
     }
 }
@@ -113,6 +125,7 @@ struct DiskState {
     disks: Disks,
     previous: Instant,
     counters: HashMap<String, Counters>,
+    models: HashMap<String, Option<String>>,
 }
 pub struct CommonDisks {
     state: Mutex<DiskState>,
@@ -124,6 +137,7 @@ impl CommonDisks {
                 disks: Disks::new(),
                 previous: Instant::now(),
                 counters: HashMap::new(),
+                models: HashMap::new(),
             }),
         }
     }
@@ -137,6 +151,7 @@ impl DiskSensor for CommonDisks {
         let elapsed = guard.previous.elapsed().as_secs_f64();
         guard.disks.refresh(true);
         let mut current = HashMap::new();
+        let mut models = HashMap::new();
         let result = guard
             .disks
             .iter()
@@ -150,7 +165,12 @@ impl DiskSensor for CommonDisks {
                 } else {
                     (None, None)
                 };
-                let model = disk_model(&device);
+                let model = guard
+                    .models
+                    .get(&device)
+                    .cloned()
+                    .unwrap_or_else(|| disk_model(&device));
+                models.insert(device.clone(), model.clone());
                 DiskReading {
                     id,
                     device,
@@ -165,6 +185,7 @@ impl DiskSensor for CommonDisks {
             .collect();
         guard.previous = Instant::now();
         guard.counters = current;
+        guard.models = models;
         Ok(result)
     }
 }
@@ -205,7 +226,7 @@ impl CommonTelemetry {
             counters: HashMap::new(),
         }
     }
-    pub fn read(&mut self) -> Result<(RamReading, Vec<NetworkReading>, Vec<BatteryReading>)> {
+    pub fn read(&mut self) -> Result<(RamReading, Vec<NetworkReading>)> {
         self.system.refresh_memory();
         let total = self.system.total_memory();
         if total == 0 {
@@ -241,21 +262,6 @@ impl CommonTelemetry {
             .collect();
         self.previous = Instant::now();
         self.counters = current;
-        let batteries = battery::Manager::new()
-            .ok()
-            .and_then(|m| m.batteries().ok())
-            .map(|items| {
-                items
-                    .filter_map(|b| b.ok())
-                    .map(|b| BatteryReading {
-                        percent: b.state_of_charge().value * 100.0,
-                        state: format!("{:?}", b.state()),
-                        health_percent: Some(b.state_of_health().value * 100.0),
-                        time_to_empty_secs: b.time_to_empty().map(|t| t.value),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
         Ok((
             RamReading {
                 used_mb: (used / 1_048_576) as u32,
@@ -265,26 +271,28 @@ impl CommonTelemetry {
                 speed_mhz: None,
             },
             networks,
-            batteries,
         ))
     }
 }
-pub fn read_processes(system: &mut System) -> Vec<ProcessReading> {
-    system.refresh_processes(ProcessesToUpdate::All, true);
-    let mut list: Vec<_> = system
-        .processes()
-        .iter()
-        .map(|(pid, process)| ProcessReading {
-            pid: pid.as_u32(),
-            name: process.name().to_string_lossy().into_owned(),
-            user: None,
-            cpu_percent: process.cpu_usage(),
-            memory_mb: process.memory() as f32 / 1_048_576.0,
-            state: format!("{:?}", process.status()),
+pub fn read_batteries() -> Vec<BatteryReading> {
+    battery::Manager::new()
+        .ok()
+        .and_then(|m| m.batteries().ok())
+        .map(|items| {
+            items
+                .filter_map(|b| b.ok())
+                .map(|b| BatteryReading {
+                    percent: b.state_of_charge().value * 100.0,
+                    state: format!("{:?}", b.state()),
+                    health_percent: Some(b.state_of_health().value * 100.0),
+                    time_to_empty_secs: b.time_to_empty().map(|t| t.value),
+                })
+                .collect()
         })
-        .collect();
-    list.sort_by(|a, b| b.cpu_percent.total_cmp(&a.cpu_percent));
-    list
+        .unwrap_or_default()
+}
+pub fn read_processes(system: &mut System) -> Vec<ProcessReading> {
+    crate::processes::read_list(system)
 }
 #[cfg(test)]
 mod tests {
@@ -321,7 +329,9 @@ mod tests {
         let cpu = CommonCpu::new().read().unwrap();
         assert!(cpu.core_count > 0);
         assert!(cpu.usage_percent.is_none());
-        let (memory, _, _) = CommonTelemetry::new().read().unwrap();
+        assert_eq!(cpu.cores.len(), cpu.core_count as usize);
+        assert!(cpu.cores.iter().all(|core| core.usage_percent.is_none()));
+        let (memory, _) = CommonTelemetry::new().read().unwrap();
         assert!(memory.total_mb > 0);
         assert!(memory.percent.is_some_and(|p| (0.0..=100.0).contains(&p)));
         assert!(!read_processes(&mut System::new()).is_empty());

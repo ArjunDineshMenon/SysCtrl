@@ -1,18 +1,20 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
+import { validateRelease } from './release-manifest.mjs';
 const product = JSON.parse(readFileSync(new URL('../public/product.json', import.meta.url)));
 const release = JSON.parse(readFileSync(new URL('../public/releases.json', import.meta.url)));
-function https(value) { return typeof value === 'string' && new URL(value).protocol === 'https:'; }
+function https(value) { try { return typeof value === 'string' && new URL(value).protocol === 'https:'; } catch { return false; } }
 if (!https(product.repository_url) || !https(product.support_url)) throw new Error('Repository and support links must use HTTPS');
 if (product.website_url !== null && !https(product.website_url)) throw new Error('Website link must use HTTPS');
 for (const donation of product.donations) {
   if (!donation.label || !donation.amount || !https(donation.url)) throw new Error('Donation links require a label, amount, and HTTPS checkout URL');
-  if (!['rzp.io', 'rzp.co', 'pages.razorpay.com', 'checkout.razorpay.com', 'razorpay.com'].includes(new URL(donation.url).hostname)) throw new Error('Unapproved donation checkout provider');
+  if (!['buy.stripe.com', 'checkout.stripe.com', 'donate.stripe.com', 'rzp.io', 'rzp.co', 'pages.razorpay.com', 'checkout.razorpay.com', 'razorpay.com'].includes(new URL(donation.url).hostname)) throw new Error('Unapproved donation checkout provider');
 }
-if (release.schema_version !== 1 || !['stable', 'beta'].includes(release.channel)) throw new Error('Invalid release schema');
-for (const asset of release.downloads) {
-  if (!release.version || !release.published_at || !https(asset.url) || !/^[a-f0-9]{64}$/.test(asset.sha256) || !asset.minimum_os || !(asset.size_bytes > 0)) throw new Error('Incomplete release artifact metadata');
-  if (!['linux', 'macos', 'windows'].includes(asset.platform)) throw new Error('Unsupported release platform');
+if (product.donation_qr != null) {
+  const qr = product.donation_qr;
+  if (typeof qr.recipient_name !== 'string' || !qr.recipient_name.trim() || !/^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$/.test(qr.upi_id)) throw new Error('Donation recipient and UPI ID are required');
+  if (!/^\/donations\/[a-zA-Z0-9._-]+\.(png|jpe?g|webp)$/i.test(qr.image_path) || !existsSync(new URL(`../public${qr.image_path}`, import.meta.url))) throw new Error('Donation QR must be an existing local image in public/donations');
 }
+validateRelease(release, product.repository_url);
 const versions = [JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version,
   JSON.parse(readFileSync(new URL('../src-tauri/tauri.conf.json', import.meta.url))).version,
   readFileSync(new URL('../src-tauri/Cargo.toml', import.meta.url), 'utf8').match(/^version = "([^"]+)"/m)?.[1]];

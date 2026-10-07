@@ -1,0 +1,28 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, resolve } from 'node:path';
+import { collectArtifacts, makeManifest } from './release-manifest.mjs';
+const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
+const repository = process.env.GITHUB_REPOSITORY;
+const commit = process.env.GITHUB_SHA;
+const tag = process.env.RELEASE_TAG || `v${pkg.version}-beta.1`;
+if (!repository || !commit) throw new Error('Release publication requires GitHub Actions repository and commit');
+const files = collectArtifacts(resolve(process.argv[2] || 'release-artifacts'));
+const manifest = makeManifest(files, { repositoryUrl: `https://github.com/${repository}`, tag, version: pkg.version, publishedAt: new Date().toISOString() });
+for (const platform of ['windows', 'linux', 'macos']) {
+  if (!manifest.downloads.some(asset => asset.platform === platform)) throw new Error(`Missing ${platform} installer; refusing incomplete publication`);
+}
+mkdirSync('release-metadata', { recursive: true });
+writeFileSync('release-metadata/releases.json', `${JSON.stringify(manifest, null, 2)}\n`);
+writeFileSync('release-metadata/SHA256SUMS', manifest.downloads.map(asset => `${asset.sha256}  ${decodeURIComponent(new URL(asset.url).pathname.split('/').pop())}`).join('\n') + '\n');
+writeFileSync('release-metadata/NOTES.md', `SysCtrl ${pkg.version} public beta\n\nA simpler desktop system monitor with Home, Activity, Storage, Tuning, Support, and Settings. Includes per-core CPU readings, bounded session history, alerts, process management, and a cancellable read-only folder space analyzer.\n\nThese installers are unsigned. Windows is the primary beta target; Linux and macOS are experimental and sensor coverage varies. macOS is not notarized. Advanced clock/voltage changes, partition modification, paid licensing, and signed automatic updates are not available. No payment is required.\n\nDownload the installer for your OS and architecture and verify it against SHA256SUMS. File an issue with redacted diagnostics at https://github.com/${repository}/issues.\n`);
+const gh = (...args) => execFileSync('gh', args, { stdio: 'inherit' });
+// Published release downloads are immutable; retries may only update the same draft.
+let existing;
+try { existing = JSON.parse(execFileSync('gh', ['release', 'view', tag, '--repo', repository, '--json', 'isDraft,targetCommitish'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })); } catch { /* First publication. */ }
+if (existing && !existing.isDraft) throw new Error(`${tag} is already published; choose a new beta number`);
+if (existing && existing.targetCommitish !== commit) throw new Error('Existing draft belongs to a different commit');
+if (!existing) gh('release', 'create', tag, '--repo', repository, '--target', commit, '--draft', '--prerelease', '--title', `SysCtrl ${pkg.version} beta`, '--notes-file', 'release-metadata/NOTES.md');
+gh('release', 'upload', tag, '--repo', repository, ...files, 'release-metadata/releases.json', 'release-metadata/SHA256SUMS', '--clobber');
+gh('release', 'edit', tag, '--repo', repository, '--draft=false', '--prerelease', '--latest=false');
+console.log(`Published ${tag}: ${files.map(path => basename(path)).join(', ')}`);

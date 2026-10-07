@@ -1,13 +1,40 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import release from '../../../public/releases.json';
+import product from '../../../public/product.json';
+import { href, platformName, architectureName } from '../lib/site';
 interface Download { platform: string; arch: string; format: string; url: string; sha256: string; minimum_os: string; size_bytes: number }
 const downloads = release.downloads as Download[];
+const platforms = ['windows', 'linux', 'macos'];
+const isPreview = release.channel !== 'stable';
 ---
-<Layout title="Download SysCtrl"><section class="page-title"><span class="eyebrow">DOWNLOADS</span><h1>Your next system utility.</h1><p>Choose your platform and architecture. Only validated release artifacts appear here.</p></section>
-  <section class="download-grid">{['linux','macos','windows'].map(platform => <article class="download-card"><h2>{platform === 'macos' ? 'macOS' : platform === 'linux' ? 'Linux' : 'Windows'}</h2><span class="tag neutral">{platform === 'linux' ? downloads.length ? `v${release.version}` : 'Release validation pending' : 'Coming later'}</span>
-    {downloads.filter(d => d.platform === platform).map(d => <div class="download-option"><p>{d.arch} · {d.format} · {Math.round(d.size_bytes/1048576)} MiB</p><a class="button primary" href={d.url}>Download {d.format} ↓</a><small>Requires {d.minimum_os}</small><details><summary>SHA-256 checksum</summary><code>{d.sha256}</code></details></div>)}
-    {!downloads.some(d => d.platform === platform) && <p>{platform === 'linux' ? 'A signed, tested release is being prepared. Build from source if you want to help test.' : 'Native core monitoring is experimental. Installers will be offered after platform validation.'}</p>}
-  </article>)}</section>
-  <section class="prose"><h2>Before downloading</h2><p>Sensor availability depends on your hardware, driver, and permissions. Manual fan control is disabled pending safety validation.</p><p><a href="/docs/">Build and installation instructions</a> · <a href="/changelog/">Release notes</a> · <a href="/support/">Need help?</a></p><p>Checksums identify the downloaded file; signed updates verify the publisher separately. macOS and Windows will use platform signing when their releases are ready.</p></section>
+<Layout title="Download SysCtrl — Find your platform" description="Choose Windows, Linux, or macOS and find the available SysCtrl build, requirements, and file checksum.">
+  <section class="page-title centered"><span class="eyebrow">MAKE YOURSELF AT HOME</span><h1>Your computer.<br /><em>Your download.</em></h1><p>Choose your operating system. We’ll show exactly what’s available.</p></section>
+  <section class="download-picker" aria-label="Choose a SysCtrl download">
+    <div class="os-picker" role="group" aria-label="Operating system">{platforms.map((platform, index) => <button type="button" class="os-choice" data-platform={platform} aria-pressed={index === 0 ? 'true' : 'false'}><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5">{platform === 'windows' ? <><path d="M3 5l8-1v7H3zM13 3.8l8-1V11h-8zM3 13h8v7l-8-1zM13 13h8v8.2l-8-1z"/></> : platform === 'linux' ? <><path d="M7 17c-3 4-5 2-3 0l3-5V8a5 5 0 0110 0v4l3 5c2 2 0 4-3 0M7 17c0 4 10 4 10 0M8 11l4 2 4-2"/><path d="M10 8v1M14 8v1"/></> : <><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></>}</svg>{platformName(platform)}</button>)}</div>
+    {platforms.map((platform, index) => {
+      const artifacts = downloads.filter(d => d.platform === platform);
+      const arches = [...new Set(artifacts.map(d => d.arch))];
+      return <article class="download-panel" data-download-panel={platform} hidden={index !== 0}>
+        <div class="download-heading"><div><span class="eyebrow">SYSCTRL FOR {platformName(platform).toUpperCase()}</span><h2>{artifacts.length ? 'A clearer view awaits.' : 'A little more time.'}</h2></div><span class="tag">{artifacts.length ? `${isPreview ? 'Development preview' : 'Release'} · ${release.version}` : 'No public build yet'}</span></div>
+        {artifacts.length > 0 ? <>
+          <label class="architecture-label" for={`architecture-${platform}`}>Your processor architecture</label><select id={`architecture-${platform}`} data-architecture-picker={platform}>{arches.map(arch => <option value={arch}>{architectureName(arch)}</option>)}</select>
+          <div class="artifact-list">{artifacts.map(d => <div class="download-option" data-architecture={d.arch} hidden={d.arch !== arches[0]}><div class="artifact-summary"><div><h3>{d.format} {platform === 'windows' ? 'installer' : 'package'}</h3><p>{architectureName(d.arch)} · {(d.size_bytes / 1048576).toFixed(1)} MB</p></div><a class="button primary" href={d.url}>Download {d.format} <span aria-hidden="true">↓</span></a></div><p class="minimum-os">Requires {d.minimum_os}</p><details><summary>Verify this download</summary><p>Compare the SHA-256 checksum of your downloaded file with this value. A checksum verifies file integrity; it does not establish publisher identity.</p><code>{d.sha256}</code></details></div>)}</div>
+          {isPreview && <div class="release-note"><strong>Unsigned development preview.</strong><p>These installers are unsigned. macOS builds are not notarized. Hardware coverage and long-term stability testing are ongoing; review the release notes and known issues before installing.</p></div>}
+        </> : <div class="empty-download"><span class="empty-symbol" aria-hidden="true">◌</span><p>{platform === 'macos' ? 'macOS builds need native validation before we offer a public download.' : platform === 'linux' ? 'Linux builds are being prepared and validated. There is no published package in the release manifest yet.' : 'A Windows preview is in development. There is no published installer in the release manifest yet.'}</p><a class="text-link" href={`${product.repository_url}#development`}>Build from source on GitHub <span aria-hidden="true">↗</span></a></div>}
+      </article>;
+    })}
+    <div class="download-footer"><a href={release.notes_url ?? href('changelog/')}>Release notes <span aria-hidden="true">↗</span></a><a href={href('docs/')}>Installation guide</a><a href={href('support/')}>Need a hand?</a></div>
+  </section>
+  <section class="download-details"><article><h3>Honest about your hardware</h3><p>Available readings depend on your OS, drivers, and sensors. Missing readings are explained, rather than shown as zero.</p></article><article><h3>Advanced tools come later</h3><p>Overclocking, undervolting, fan writes, and partition changes are not included in these builds. Core monitoring is free.</p></article><article><h3>No account needed</h3><p>Start monitoring on your own computer. Your readings stay local unless you choose to export and share them.</p></article></section>
 </Layout>
+<script>
+  const choices = document.querySelectorAll<HTMLButtonElement>('[data-platform]');
+  choices.forEach(choice => choice.addEventListener('click', () => {
+    choices.forEach(button => button.setAttribute('aria-pressed', String(button === choice)));
+    document.querySelectorAll<HTMLElement>('[data-download-panel]').forEach(panel => { panel.hidden = panel.dataset.downloadPanel !== choice.dataset.platform; });
+  }));
+  document.querySelectorAll<HTMLSelectElement>('[data-architecture-picker]').forEach(select => select.addEventListener('change', () => {
+    select.closest('[data-download-panel]')?.querySelectorAll<HTMLElement>('[data-architecture]').forEach(artifact => { artifact.hidden = artifact.dataset.architecture !== select.value; });
+  }));
+</script>

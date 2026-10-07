@@ -4,9 +4,11 @@ mod collector;
 mod host;
 mod ipc;
 mod metrics;
+mod processes;
 mod sensors;
 mod settings;
 mod specs;
+mod storage;
 
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -29,7 +31,8 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![ipc::get_snapshot, ipc::get_host_info, ipc::get_system_specs,
             ipc::get_process_list, ipc::get_settings, ipc::save_settings, ipc::get_capabilities, ipc::get_alert_history,
-            ipc::get_diagnostic_report, ipc::open_support, ipc::set_fan_speed, ipc::export_file])
+            ipc::get_diagnostic_report, ipc::open_support, ipc::set_fan_speed, ipc::export_file,
+            ipc::start_storage_scan, ipc::get_storage_scan, ipc::cancel_storage_scan, ipc::end_process])
         .setup(move |app| {
             let settings_path = app.path().app_config_dir()?.join("settings.json");
             let (settings, warning) = match settings::Settings::load(&settings_path) {
@@ -37,6 +40,7 @@ fn main() {
                     (settings::Settings::default(), Some("Saved settings could not be loaded. Defaults are active; the original file is preserved until you save.".into())) }
             };
             let stop = Arc::new(AtomicBool::new(false));
+            app.manage(storage::StorageAnalyzer::default());
             app.manage(ipc::AppState { settings: Mutex::new(settings), settings_path, settings_warning: Mutex::new(warning),
                 alerts: Mutex::new(alerts::AlertEngine::default()), alert_history: Mutex::new(Default::default()),
                 latest_snapshot: Mutex::new(None), process_system: Mutex::new(sysinfo::System::new()),
@@ -68,6 +72,7 @@ fn main() {
         .build(tauri::generate_context!()).expect("Unable to initialize SysCtrl");
     app.run(|app, event| {
         if let tauri::RunEvent::Exit = event {
+            app.state::<storage::StorageAnalyzer>().cancel_current();
             app.state::<ipc::AppState>()
                 .stop
                 .store(true, Ordering::Relaxed);
