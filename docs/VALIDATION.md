@@ -31,6 +31,8 @@ Remote CI also passed on Windows, Ubuntu 24.04, and macOS (20/23/21 Rust tests r
 
 The [0.3.0 beta release](https://github.com/ArjunDineshMenon/SysCtrl/releases/tag/v0.3.0-beta.1) is public after [all installer/browser/publication jobs passed](https://github.com/ArjunDineshMenon/SysCtrl/actions/runs/37622946740). It contains Windows NSIS, Linux deb/AppImage, and universal macOS DMG installers, checksums, and a release manifest. [Pages refreshed successfully](https://github.com/ArjunDineshMenon/SysCtrl/actions/runs/37624705525); live OS/architecture panels match all four artifact URLs, checksums, requirements, and signing disclosures. An actual Windows button click started the expected browser download. Mobile download panels passed accessibility/overflow checks.
 
+[Public download integrity verification passed](https://github.com/ArjunDineshMenon/SysCtrl/actions/runs/37625178649): a GitHub runner streamed all four publicly hosted installers and matched their actual byte counts and SHA-256 values to the manifest. A first local attempt encountered a network connection reset; the hosted check completed successfully. The verification workflow can be run manually and runs after successful preview-release workflows.
+
 ## Earlier validation: 0.2.0 preview
 
 Verified on 4 October 2026 in this workspace:

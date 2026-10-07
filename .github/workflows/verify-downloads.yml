@@ -24,6 +24,10 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
+      - name: Load the latest published manifest
+        run: node scripts/sync-release-manifest.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Verify every public installer against its SHA-256
         run: node scripts/verify-published-release.mjs "$RELEASE_TAG"
         env:
