@@ -5,7 +5,7 @@ The public website and installers live at https://sysctrl.arjundineshmenon1.chat
 ## Build and release
 
 1. Keep the application, Cargo, Tauri, lockfile, and website versions aligned. Run the configuration, UI, native, and browser checks.
-2. Push reviewed source to the private build repository. Run **SysCtrl preview release** with a fresh immutable tag such as `v0.4.0-beta.1` and `publish=true`.
+2. Push reviewed source to the private build repository. Run **SysCtrl preview release** with a fresh immutable tag matching the new package version and `publish=true`. Never reuse an existing tag or installer filename.
 3. All three native runners and browser tests must pass before private release assets are published. Windows additionally exercises real create/resize/format/delete/letter operations on a newly created disposable VHDX. It never targets a host disk.
 4. Download the release manifest and installers through the authenticated private build service. Verify filenames, versions, byte sizes, and SHA-256 values. Never publish authenticated source-host URLs as download links.
 

@@ -67,11 +67,21 @@ try {
         }
       }
     }
-    const response = await fetch(url, {redirect:'error',signal:AbortSignal.timeout(300000)});
-    if (!response.ok || !response.body) throw new Error('Public download unavailable after upload');
-    const hash = createHash('sha256'); let size = 0;
-    for await (const chunk of response.body) { hash.update(chunk); size+=chunk.length; }
-    if (size !== asset.size_bytes || hash.digest('hex') !== asset.sha256) throw new Error('Public installer bytes failed integrity verification');
-    console.log(`Verified public installer: ${asset.filename} (${size} bytes).`);
+    let downloaded;
+    for (let attempt=1; attempt<=3; attempt++) {
+      try {
+        const response = await fetch(url, {redirect:'error',signal:AbortSignal.timeout(300000)});
+        if (!response.ok || !response.body) throw new Error('Public download unavailable after upload');
+        const hash = createHash('sha256'); let size = 0;
+        for await (const chunk of response.body) { hash.update(chunk); size+=chunk.length; }
+        downloaded = { size, sha256: hash.digest('hex') };
+        break;
+      } catch (error) {
+        if (attempt===3) throw error;
+        console.log(`Retrying public verification for ${asset.filename} after an interrupted download.`);
+      }
+    }
+    if (downloaded.size !== asset.size_bytes || downloaded.sha256 !== asset.sha256) throw new Error('Public installer bytes failed integrity verification');
+    console.log(`Verified public installer: ${asset.filename} (${downloaded.size} bytes).`);
   }
 } finally { token = undefined; }
