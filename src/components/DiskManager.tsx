@@ -1,0 +1,80 @@
+import { useCallback, useEffect, useState } from 'react';
+import { HardDrive, RefreshCw, ShieldCheck } from 'lucide-react';
+import { command, demo, errorMessage } from '../bridge';
+import { bytes } from '../format';
+import type { DiskApplyResult, DiskDevice, DiskInventory, DiskPartition, DiskPlan, DiskRequest } from '../types';
+const MiB = 1024 * 1024;
+const operations = [['resize', 'Resize partition'], ['create', 'Create partition'], ['drive_letter', 'Change drive letter'], ['format', 'Format partition'], ['delete', 'Delete partition']] as const;
+function partitionName(partition: DiskPartition) { return `${partition.drive_letter ? `${partition.drive_letter}: ` : ''}${partition.label || `Partition ${partition.number}`}`; }
+export default function DiskManager({ onBusyChange }: { onBusyChange: (busy: boolean) => void }) {
+  const [inventory, setInventory] = useState<DiskInventory | null>(null); const [loading, setLoading] = useState(true); const [applying, setApplying] = useState(false);
+  const [error, setError] = useState<string | null>(null); const [message, setMessage] = useState<string | null>(null);
+  const [diskId, setDiskId] = useState(''); const [partitionId, setPartitionId] = useState(''); const [operation, setOperation] = useState<DiskRequest['operation']>('resize');
+  const [size, setSize] = useState(''); const [extentIndex, setExtentIndex] = useState('0'); const [letter, setLetter] = useState(''); const [filesystem, setFilesystem] = useState<'NTFS' | 'exFAT'>('NTFS'); const [label, setLabel] = useState('');
+  const [plan, setPlan] = useState<DiskPlan | null>(null); const [confirmation, setConfirmation] = useState(''); const [now, setNow] = useState(Date.now());
+  useEffect(() => { onBusyChange(applying); }, [applying, onBusyChange]);
+  const refresh = useCallback(async () => {
+    setLoading(true); setError(null); setPlan(null);
+    try { setInventory(await command<DiskInventory>('get_disk_inventory')); }
+    catch (e) { setError(errorMessage(e)); } finally { setLoading(false); }
+  }, []);
+  useEffect(() => { void refresh(); }, [refresh]);
+  const disk = inventory?.disks.find(value => value.id === diskId) ?? inventory?.disks[0];
+  const partition = disk?.partitions.find(value => value.id === partitionId) ?? disk?.partitions.find(value => value.is_data) ?? disk?.partitions[0];
+  const extent = disk?.unallocated_ranges[Number(extentIndex)];
+  useEffect(() => { setPartitionId(''); setExtentIndex('0'); }, [disk?.id]);
+  useEffect(() => { setSize(partition ? String(Math.floor(partition.size_bytes / MiB)) : ''); setLetter(partition?.drive_letter ?? ''); setLabel(partition?.label ?? ''); }, [partition]);
+  useEffect(() => { if (operation === 'create') { setSize(extent ? String(Math.floor(extent.size_bytes / MiB)) : ''); setLetter(''); setLabel(''); } }, [operation, extent]);
+  useEffect(() => { setPlan(null); setConfirmation(''); }, [disk?.id, partition?.id, operation, size, extentIndex, letter, filesystem, label]);
+  useEffect(() => { if (!plan) return; const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, [plan]);
+  const busy = loading || applying; const canWrite = !!inventory?.supported && !!inventory.elevated && !demo;
+  const numericSize = Number(size); const sizeValid = size.trim() !== '' && Number.isFinite(numericSize) && numericSize > 0 && Number.isSafeInteger(Math.round(numericSize * MiB));
+  const canReview = !!disk && canWrite && !disk.readonly_reason && (operation === 'create' ? !!extent && sizeValid : !!partition && (operation !== 'resize' || sizeValid));
+  const destructive = operation === 'delete' || operation === 'format';
+  async function review() {
+    if (!disk || !canReview) return;
+    setLoading(true); setError(null); setMessage(null); setPlan(null); setConfirmation('');
+    const request: DiskRequest = { disk_id: disk.id, partition_id: operation === 'create' ? null : partition?.id ?? null, operation,
+      size_bytes: operation === 'resize' || operation === 'create' ? Math.round(numericSize * MiB) : null,
+      offset_bytes: operation === 'create' ? extent?.offset_bytes ?? null : null,
+      drive_letter: operation === 'drive_letter' ? letter.toUpperCase() : null,
+      filesystem: operation === 'format' || operation === 'create' ? filesystem : null,
+      label: operation === 'format' || operation === 'create' ? label : null };
+    try { setPlan(await command<DiskPlan>('preview_disk_operation', { request })); setNow(Date.now()); }
+    catch (e) { setError(errorMessage(e)); } finally { setLoading(false); }
+  }
+  async function apply() {
+    if (!plan || confirmation !== plan.confirmation_text || now >= plan.expires_at_ms || applying) return;
+    setApplying(true); setError(null); setMessage(null);
+    try { const result = await command<DiskApplyResult>('apply_disk_operation', { planId: plan.plan_id, confirmation }); setInventory(result.inventory); setMessage(result.message); }
+    catch (e) { await refresh(); setError(`${errorMessage(e)} Refresh the disk map before trying another operation. A Windows operation may have already changed the disk.`); }
+    finally { setPlan(null); setConfirmation(''); setApplying(false); }
+  }
+  return <>
+    <section className="panel"><div className="panel-heading"><h2><HardDrive size={18} />Disk management</h2><button className="button secondary" disabled={busy} onClick={() => void refresh()}><RefreshCw size={15} />{loading ? 'Reading disks...' : 'Refresh disks'}</button></div><p className="muted">A physical view of your drives. Review one change at a time before applying it.</p><p className="panel-note">Windows · Basic GPT / MBR disks · Protected system partitions</p></section>
+    {inventory?.notice && <div className="notice" role="status">{inventory.notice}</div>}
+    {error && <div className="notice warning" role="alert">{error}</div>}
+    {message && <div className="notice" role="status">{message}</div>}
+    {applying && <div className="notice warning" role="status">Windows is applying your change. Keep SysCtrl open. This operation cannot be cancelled here; wait for the result.</div>}
+    {loading && !inventory && <div className="panel empty-state" role="status">Reading physical disks and supported partition sizes...</div>}
+    {inventory?.supported && !inventory.elevated && !demo && <div className="notice warning">Reopen SysCtrl as administrator to manage partitions.</div>}
+    {inventory && !inventory.disks.length && <div className="panel empty-state">{inventory.supported ? 'No physical disks were reported by Windows.' : 'Partition changes are currently available on Windows only.'}</div>}
+    {!!inventory?.disks.length && <section className="panel"><label className="inline-select">Physical drive<select aria-label="Physical drive" disabled={busy} value={disk?.id ?? ''} onChange={e => setDiskId(e.target.value)}>{inventory.disks.map(value => <option key={value.id} value={value.id}>Disk {value.number} · {value.name} · {bytes(value.size_bytes)}</option>)}</select></label>{disk && <><dl className="details"><div><dt>Layout</dt><dd>{disk.partition_style} · {disk.bus_type}</dd></div><div><dt>Status</dt><dd>{disk.status}</dd></div></dl><DiskMap disk={disk} /><div className="disk-table"><table><thead><tr><th>Partition</th><th>Size</th><th>Filesystem</th><th>Protection</th></tr></thead><tbody>{disk.partitions.map(part => <tr key={part.id}><td>{partitionName(part)}</td><td>{bytes(part.size_bytes)}</td><td>{part.filesystem || '—'}</td><td>{part.readonly_reason || (part.is_boot || part.is_system ? 'Windows volume · resize only' : part.is_data ? 'Data partition' : 'Protected')}</td></tr>)}</tbody></table></div>{disk.readonly_reason && <p className="notice warning">{disk.readonly_reason}</p>}
+    <div className="disk-tools-form"><label>Operation<select aria-label="Disk operation" value={operation} disabled={busy || !canWrite || !!disk.readonly_reason} onChange={e => setOperation(e.target.value as DiskRequest['operation'])}>{operations.map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select></label>
+      {operation !== 'create' && <label>Partition<select aria-label="Target partition" disabled={busy || !canWrite} value={partition?.id ?? ''} onChange={e => setPartitionId(e.target.value)}>{disk.partitions.map(part => <option key={part.id} value={part.id}>{partitionName(part)} · {bytes(part.size_bytes)}</option>)}</select></label>}
+      {operation === 'create' && <label>Unallocated space<select aria-label="Unallocated space" disabled={busy || !canWrite} value={extentIndex} onChange={e => setExtentIndex(e.target.value)}>{disk.unallocated_ranges.map((range, index) => <option key={range.offset_bytes} value={index}>{bytes(range.size_bytes)} available · offset {bytes(range.offset_bytes)}</option>)}</select></label>}
+      {(operation === 'create' || operation === 'resize') && <label>New partition size (MiB)<input type="number" min={1} step="any" disabled={busy || !canWrite} value={size} onChange={e => setSize(e.target.value)} />{operation === 'resize' && partition && <span className="muted">{partition.min_size_bytes != null && partition.max_size_bytes != null ? `Windows-supported range: ${Math.ceil(partition.min_size_bytes / MiB).toLocaleString()}–${Math.floor(partition.max_size_bytes / MiB).toLocaleString()} MiB. 1,024 MiB = 1 GiB.` : 'Windows has not reported a supported resize range for this partition.'}</span>}</label>}
+      {operation === 'drive_letter' && <label>New drive letter<select aria-label="New drive letter" value={letter} disabled={busy || !canWrite} onChange={e => setLetter(e.target.value)}><option value="">Choose a letter</option>{'DEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(value => <option key={value} value={value}>{value}:</option>)}</select></label>}
+      {(operation === 'create' || operation === 'format') && <><label>Filesystem<select aria-label="Filesystem" disabled={busy || !canWrite} value={filesystem} onChange={e => setFilesystem(e.target.value as 'NTFS' | 'exFAT')}><option value="NTFS">NTFS</option><option value="exFAT">exFAT</option></select></label><label>Volume label<input disabled={busy || !canWrite} maxLength={32} value={label} onChange={e => setLabel(e.target.value)} /></label></>}
+    </div>
+    {destructive && <p className="notice warning">{operation === 'format' ? 'Formatting erases the selected volume’s files.' : 'Deleting removes the selected partition and its files.'} Keep a verified backup before proceeding. Windows system and boot volumes are blocked.</p>}
+    <button className="button secondary" disabled={busy || !canReview} onClick={() => void review()}>{loading ? 'Preparing review...' : 'Review change'}</button>
+    {plan && <section className="disk-review" aria-labelledby="disk-review-title"><h3 id="disk-review-title">Review your change</h3><p>{plan.summary}</p><ul className="operation-steps">{plan.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul><label className="disk-confirm-label">Type <strong>{plan.confirmation_text}</strong> to confirm<input aria-label="Disk change confirmation" autoComplete="off" spellCheck={false} value={confirmation} disabled={applying} onChange={e => setConfirmation(e.target.value)} /></label><p role="status">{now >= plan.expires_at_ms ? 'This review expired. Refresh the disk map and review again.' : 'This review expires after two minutes. SysCtrl re-checks the disk before applying.'}</p><div className="disk-operation-actions"><button className="button secondary" disabled={applying} onClick={() => setPlan(null)}>Cancel review</button><button className="button primary" disabled={applying || confirmation !== plan.confirmation_text || now >= plan.expires_at_ms} onClick={() => void apply()}>{applying ? 'Applying...' : 'Apply disk change'}</button></div></section>}
+    </> }</section>}
+    <details className="panel disclosure"><summary><ShieldCheck size={18} /><span>Supported operations & limits</span></summary><div className="disclosure-content"><p>Resize eligible NTFS partitions, create and format data partitions as NTFS or exFAT, change data drive letters, or delete eligible data partitions. Creating a partition also formats it.</p><p>Encrypted or unknown-encryption volumes, EFI, recovery, reserved, dynamic, clustered, offline, read-only, and Storage Spaces disks are protected. Boot volumes may only be resized when Windows reports a supported plaintext NTFS range.</p><p>SysCtrl does not move partitions, clone disks, recover deleted files, convert partition tables, manage RAID, or run offline boot operations. These features need separate implementations and validation.</p></div></details>
+  </>;
+}
+function DiskMap({ disk }: { disk: DiskDevice }) {
+  const segments = [...disk.partitions.map(part => ({ offset: part.offset_bytes, size: part.size_bytes, label: partitionName(part), protected: !part.is_data, free: false })), ...disk.unallocated_ranges.map(range => ({ offset: range.offset_bytes, size: range.size_bytes, label: 'Unallocated', protected: false, free: true }))].sort((a, b) => a.offset - b.offset);
+  return <div className="disk-map" role="img" aria-label={`Disk ${disk.number} partition map: ${segments.map(part => `${part.label}, ${bytes(part.size)}`).join('; ')}`}>{segments.map(part => <div key={`${part.offset}-${part.label}`} className={`disk-segment ${part.free ? 'free' : ''} ${part.protected ? 'protected' : ''}`} style={{ flexGrow: part.size / disk.size_bytes * 100, flexBasis: 0 }} title={`${part.label} · ${bytes(part.size)}`}><strong>{part.label}</strong><span>{bytes(part.size)}</span></div>)}</div>;
+}

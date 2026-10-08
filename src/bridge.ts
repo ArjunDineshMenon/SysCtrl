@@ -15,9 +15,11 @@ export async function command<T>(name: string, args?: Record<string, unknown>): 
   const saved = () => { try { const value = JSON.parse(localStorage.getItem('sysctrl-demo-settings-v1') || 'null'); return value?.schema_version === 1 ? value : defaultSettings; } catch { return defaultSettings; } };
   const values: Record<string, unknown> = {
     get_settings: saved(), get_system_specs: demoSpecs, get_host_info: demoSpecs.host,
-    get_capabilities: { platform: 'linux', experimental: false, fan_control: false, gpu_sensors: true, updates_configured: false, metrics_status: 'disabled', settings_warning: null, tray_available: false, storage_analyzer: true, overclocking: false, undervolting: false, partition_writes: false } satisfies Capabilities,
+    get_capabilities: { platform: 'windows', experimental: false, administrator: false, administrator_required: true, fan_control: false, gpu_sensors: true, updates_configured: false, metrics_status: 'disabled', settings_warning: null, tray_available: false, storage_analyzer: true, overclocking: false, undervolting: false, partition_writes: false } satisfies Capabilities,
+    get_tuning_status: { platform: 'windows', available: false, message: 'Tuning checks the installed NVIDIA driver in the desktop app. This preview cannot change hardware.', driver_version: null, devices: [] },
+    get_disk_inventory: { supported: true, elevated: false, disks: [], notice: 'Physical disk management is available in the Windows desktop app. This preview cannot read or change your disks.' },
     get_process_list: demoProcesses, get_alert_history: [], get_storage_scan: demoScan,
-    get_diagnostic_report: { app_version: '0.3.0', platform: 'demo', demo: true, summary: 'Synthetic preview. No hardware information collected.' },
+    get_diagnostic_report: { app_version: '0.4.0', platform: 'demo', demo: true, summary: 'Synthetic preview. No hardware information collected.' },
   };
   if (name === 'start_storage_scan') {
     demoScan = { scan_id: 1, root: 'Example Downloads · synthetic data', status: 'complete', started_at_ms: Date.now(), elapsed_ms: 850, scanned_files: 213, scanned_folders: 8, visited_entries: 221, total_bytes: 6_442_450_944, skipped_links: 2, skipped_other: 0, inaccessible_entries: 1, depth_limited: 0,

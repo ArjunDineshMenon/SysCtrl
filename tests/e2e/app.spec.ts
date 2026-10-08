@@ -1,5 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { demoSnapshot, demoSpecs } from '../../src/demo';
+import { defaultSettings, type DiskInventory, type GpuTuningDevice } from '../../src/types';
 async function navigate(page: Page, name: string) { await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name, exact: true }).click(); }
 async function activity(page: Page, name: string) { await navigate(page, 'Activity'); await page.getByRole('group', { name: 'Activity sections' }).getByRole('button', { name, exact: true }).click(); }
 
@@ -39,8 +41,17 @@ test('storage preview explains results and planned tools cannot change hardware'
   await page.getByRole('button', { name: 'Largest files' }).click(); await expect(page.getByText('holiday.mp4', { exact: true })).toBeVisible();
   await page.getByText('About these results', { exact: true }).click(); await expect(page.getByText('Nothing is deleted automatically.', { exact: false })).toBeVisible();
   await navigate(page, 'Home'); await navigate(page, 'Storage'); await expect(page.getByText('Scan complete', { exact: true })).toBeVisible();
-  await navigate(page, 'Tuning'); await expect(page.getByText('Pro is not yet for sale.', { exact: false })).toBeVisible(); await expect(page.locator('input[type="range"]')).toHaveCount(0);
-  await navigate(page, 'Support SysCtrl'); await expect(page.getByText('Donation details are being set up')).toBeVisible(); await expect(page.locator('.donation-qr')).toHaveCount(0);
+  await navigate(page, 'Tuning'); await expect(page.getByRole('heading', { name: 'Graphics tuning', exact: true })).toBeVisible(); await expect(page.getByText('This preview cannot change hardware.', { exact: false })).toBeVisible(); await expect(page.getByRole('button', { name: 'Review', exact: true })).toHaveCount(0);
+  await page.getByText('Limits & recovery', { exact: true }).click(); await expect(page.getByText('Pro is not yet for sale.', { exact: false })).toBeVisible();
+  await navigate(page, 'Storage'); await page.getByRole('group', { name: 'Storage sections' }).getByRole('button', { name: 'Disk management', exact: true }).click();
+  await expect(page.getByText('This preview cannot read or change your disks.', { exact: false })).toBeVisible(); await expect(page.getByRole('button', { name: 'Review change', exact: true })).toHaveCount(0); await expect(page.getByRole('button', { name: 'Apply disk change', exact: true })).toHaveCount(0);
+  const product = await (await page.request.get('/product.json')).json();
+  await navigate(page, 'Support SysCtrl'); await expect(page.locator('.donation-qr')).toHaveCount(0);
+  if (product.donation_qr?.image_path) {
+    await page.getByRole('button', { name: 'Donate with UPI', exact: true }).click();
+    await expect(page.getByRole('img', { name: 'UPI donation QR code' })).toBeVisible(); await expect.poll(() => page.locator('.donation-qr').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+    await page.getByRole('button', { name: 'Hide donation QR', exact: true }).click(); await expect(page.locator('.donation-qr')).toHaveCount(0);
+  } else { await expect(page.getByText('Donation details are being set up')).toBeVisible(); }
 });
 test('ordinary browser never presents invented hardware readings', async ({ page }) => {
   await page.goto('/'); await expect(page.getByText('Hardware readings are available in the desktop app.', { exact: false })).toBeVisible(); await expect(page.getByText('NVIDIA GeForce RTX 4070')).toHaveCount(0);
@@ -57,4 +68,155 @@ test('small viewport has no horizontal page overflow', async ({ page }) => {
   await page.setViewportSize({ width: 680, height: 600 }); await page.goto('/?demo=1');
   for (const name of ['Home', 'Activity', 'Storage', 'Tuning', 'Support SysCtrl', 'Settings']) { await navigate(page, name); expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), name).toBeTruthy(); }
   await navigate(page, 'Home'); await page.getByText('Processor cores', { exact: true }).click(); await page.getByText('About this computer', { exact: true }).click(); await expect(page.getByText('AMD Ryzen 7 7700X')).toBeVisible(); expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'expanded Home').toBeTruthy();
+});
+
+// These cases exercise the UI boundary only. No native command, driver, or disk is accessed.
+const MiB = 1024 * 1024;
+const inventory: DiskInventory = {
+  supported: true, elevated: true, notice: 'UI test fixture; no physical disk is connected.',
+  disks: [{ id: 'ui-test-disk', number: 3, name: 'UI test virtual disk', serial: null, partition_style: 'GPT', bus_type: 'File Backed Virtual', size_bytes: 1024 * MiB, largest_free_extent: 423 * MiB, is_boot: false, is_system: false, is_read_only: false, is_offline: false, is_clustered: false, status: 'Online', readonly_reason: null,
+    partitions: [{ id: 'ui-test-partition', number: 1, offset_bytes: MiB, size_bytes: 600 * MiB, drive_letter: 'D', label: 'UI test data', filesystem: 'NTFS', free_bytes: 400 * MiB, volume_id: 'ui-test-volume', gpt_type: 'ebd0a0a2-b9e5-4433-87c0-68b6b72699c7', mbr_type: 0, is_boot: false, is_system: false, is_hidden: false, is_read_only: false, is_offline: false, is_active: false, health_status: 'Healthy', encryption_status: 'FullyDecrypted', is_data: true, min_size_bytes: 200 * MiB, max_size_bytes: 1023 * MiB, readonly_reason: null }],
+    unallocated_ranges: [{ offset_bytes: 601 * MiB, size_bytes: 423 * MiB }] }],
+};
+const tuningDevice: GpuTuningDevice = {
+  device_id: 'ui-test-gpu', name: 'UI test NVIDIA GPU', power: { current_mw: 100000, default_mw: 100000, min_mw: 50000, max_mw: 150000 },
+  graphics_offset: { current_mhz: 0, min_mhz: -200, max_mhz: 200 }, memory_offset: { current_mhz: 0, min_mhz: -500, max_mhz: 500 },
+  graphics_clock_mhz: 1500, memory_clock_mhz: 5000, graphics_lock_mhz: [1000, 1500], memory_lock_mhz: [4000, 5000], voltage_control: false, fan_control: false, unavailable_reasons: ['Voltage control is unavailable.'],
+};
+interface NativeUiMock {
+  calls: { name: string; args: Record<string, unknown> }[];
+  holdDisk: boolean; holdTuning: boolean; diskError: string | null; tuningError: string | null;
+  finishDisk?: () => void; finishTuning?: () => void;
+}
+type MockWindow = Window & typeof globalThis & { __SYSCTRL_UI_TEST__: NativeUiMock };
+
+async function mockNative(page: Page, options: { holdDisk?: boolean; holdTuning?: boolean } = {}) {
+  await page.addInitScript(({ inventory, tuningDevice, snapshot, specs, settings, options }) => {
+    const state: NativeUiMock = { calls: [], holdDisk: !!options.holdDisk, holdTuning: !!options.holdTuning, diskError: null, tuningError: null };
+    const target = window as MockWindow & { isTauri: boolean; __TAURI_INTERNALS__: unknown; __TAURI_EVENT_PLUGIN_INTERNALS__: unknown };
+    target.isTauri = true; target.__SYSCTRL_UI_TEST__ = state;
+    let nextCallback = 1; let nextPlan = 40;
+    const callbacks = new Map<number, (event: unknown) => void>(); const timers = new Map<number, ReturnType<typeof setInterval>>();
+    const clone = <T,>(value: T): T => structuredClone(value);
+    const tuning = { platform: 'windows', available: true, message: 'UI test fixture; no graphics driver is connected.', driver_version: 'UI test', devices: [tuningDevice] };
+    const currentSnapshot = () => ({ ...clone(snapshot), timestamp_ms: Date.now(), demo: false });
+    target.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: (_event: string, id: number) => { clearInterval(timers.get(id)); timers.delete(id); callbacks.delete(id); } };
+    target.__TAURI_INTERNALS__ = {
+      transformCallback: (callback: (event: unknown) => void) => { const id = nextCallback++; callbacks.set(id, callback); return id; },
+      invoke: async (name: string, args: Record<string, any> = {}) => {
+        state.calls.push({ name, args: clone(args) });
+        switch (name) {
+          case 'plugin:event|listen': {
+            const id = args.handler as number;
+            if (args.event === 'sysctrl://snapshot') timers.set(id, setInterval(() => callbacks.get(id)?.({ event: args.event, id, payload: currentSnapshot() }), 1000));
+            return id;
+          }
+          case 'plugin:event|unlisten': return null;
+          case 'get_snapshot': return currentSnapshot();
+          case 'get_settings': return clone(settings);
+          case 'get_system_specs': return clone(specs);
+          case 'get_capabilities': return { platform: 'windows', experimental: false, administrator: true, administrator_required: true, fan_control: false, gpu_sensors: true, updates_configured: false, metrics_status: 'disabled', settings_warning: null, tray_available: false, storage_analyzer: true, overclocking: true, undervolting: false, partition_writes: true };
+          case 'get_storage_scan': return null;
+          case 'get_disk_inventory': return clone(inventory);
+          case 'preview_disk_operation': return { plan_id: ++nextPlan, expires_at_ms: Date.now() + 120000, request: clone(args.request), summary: `UI test review: ${args.request.operation} UI test data on Disk 3.`, warnings: ['Keep a verified backup. This test does not touch a disk.'], confirmation_text: 'CONFIRM DISK 3' };
+          case 'apply_disk_operation': return new Promise((resolve, reject) => {
+            state.finishDisk = () => state.diskError ? reject({ code: 'disk_changed', message: state.diskError }) : resolve({ message: 'UI test disk change completed.', inventory: clone(inventory) });
+            if (!state.holdDisk) state.finishDisk();
+          });
+          case 'get_tuning_status': return clone(tuning);
+          case 'apply_gpu_tuning': return new Promise((resolve, reject) => {
+            state.finishTuning = () => {
+              if (state.tuningError) { reject({ code: 'driver_error', message: state.tuningError }); return; }
+              const action = args.request.action;
+              if (action.kind === 'power_limit') tuning.devices[0].power!.current_mw = action.milliwatts;
+              if (action.kind === 'graphics_offset') tuning.devices[0].graphics_offset!.current_mhz = action.mhz;
+              resolve({ device: clone(tuning.devices[0]), changed: true, steps: [{ action: action.kind, success: true, message: 'UI test driver readback matched.' }], message: 'UI test graphics change confirmed by readback.' });
+            };
+            if (!state.holdTuning) state.finishTuning();
+          });
+          default: throw new Error(`Unexpected UI test command: ${name}`);
+        }
+      },
+    };
+  }, { inventory, tuningDevice, snapshot: demoSnapshot(), specs: demoSpecs, settings: defaultSettings, options });
+  await page.goto('/'); await expect(page.getByText('Live readings', { exact: true })).toBeVisible();
+}
+async function diskTools(page: Page) {
+  await navigate(page, 'Storage'); await page.getByRole('group', { name: 'Storage sections' }).getByRole('button', { name: 'Disk management', exact: true }).click();
+  await expect(page.getByLabel('Disk operation', { exact: true })).toBeEnabled();
+}
+async function writeCalls(page: Page, name: string) {
+  return page.evaluate(name => (window as MockWindow).__SYSCTRL_UI_TEST__.calls.filter(call => call.name === name), name);
+}
+
+test('disk review needs exact typed confirmation and changing a size invalidates it', async ({ page }) => {
+  await mockNative(page); await diskTools(page);
+  await page.getByLabel('New partition size (MiB)', { exact: false }).fill('450'); await page.getByRole('button', { name: 'Review change', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Review your change' })).toBeVisible(); const apply = page.getByRole('button', { name: 'Apply disk change', exact: true });
+  await expect(apply).toBeDisabled(); await page.getByLabel('Disk change confirmation').fill('CONFIRM DISK 3 '); await expect(apply).toBeDisabled();
+  await page.getByLabel('Disk change confirmation').fill('CONFIRM DISK 3'); await expect(apply).toBeEnabled();
+  await page.getByLabel('New partition size (MiB)', { exact: false }).fill('449'); await expect(page.getByRole('heading', { name: 'Review your change' })).toHaveCount(0);
+  expect(await writeCalls(page, 'apply_disk_operation')).toHaveLength(0);
+  await page.getByRole('button', { name: 'Review change', exact: true }).click(); await expect(page.getByLabel('Disk change confirmation')).toHaveValue(''); await expect(apply).toBeDisabled();
+  const reviews = await writeCalls(page, 'preview_disk_operation'); expect(reviews).toHaveLength(2); expect(reviews[1].args.request).toMatchObject({ operation: 'resize', size_bytes: 449 * MiB });
+  await page.getByRole('button', { name: 'Cancel review', exact: true }).click(); await expect(apply).toHaveCount(0);
+});
+
+test('expired disk reviews cannot be applied even with the correct confirmation', async ({ page }) => {
+  await page.clock.install(); await mockNative(page); await diskTools(page);
+  await page.getByLabel('New partition size (MiB)', { exact: false }).fill('450'); await page.getByRole('button', { name: 'Review change', exact: true }).click();
+  await page.getByLabel('Disk change confirmation').fill('CONFIRM DISK 3'); await expect(page.getByRole('button', { name: 'Apply disk change', exact: true })).toBeEnabled();
+  await page.clock.fastForward(121000); await expect(page.getByText('This review expired. Refresh the disk map and review again.', { exact: true })).toBeVisible(); await expect(page.getByRole('button', { name: 'Apply disk change', exact: true })).toBeDisabled();
+  expect(await writeCalls(page, 'apply_disk_operation')).toHaveLength(0);
+  await page.getByRole('button', { name: 'Refresh disks', exact: true }).click(); await expect(page.getByRole('heading', { name: 'Review your change' })).toHaveCount(0);
+});
+
+test('disk writes lock navigation and native failure requires a fresh review without success', async ({ page }) => {
+  await mockNative(page, { holdDisk: true }); await diskTools(page);
+  await page.getByLabel('Disk operation', { exact: true }).selectOption('delete'); await expect(page.getByText('Deleting removes the selected partition and its files.', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Review change', exact: true }).click(); await page.getByLabel('Disk change confirmation').fill('CONFIRM DISK 3'); await page.getByRole('button', { name: 'Apply disk change', exact: true }).click();
+  await expect(page.getByText('Windows is applying your change.', { exact: false })).toBeVisible();
+  const nav = page.getByRole('navigation', { name: 'Main navigation' });
+  for (const name of ['Home', 'Activity', 'Tuning', 'Support SysCtrl', 'Settings']) await expect(nav.getByRole('button', { name, exact: true })).toBeDisabled();
+  await expect(page.getByRole('link', { name: 'SysCtrl home', exact: true })).toHaveAttribute('aria-disabled', 'true');
+  for (const name of ['Space & files', 'Disk management']) await expect(page.getByRole('group', { name: 'Storage sections' }).getByRole('button', { name, exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Refresh disks', exact: true })).toBeDisabled(); await expect(page.getByRole('button', { name: 'Cancel review', exact: true })).toBeDisabled(); await expect(page.getByLabel('Disk operation')).toBeDisabled();
+  await page.evaluate(() => { const state = (window as MockWindow).__SYSCTRL_UI_TEST__; state.diskError = 'The disk changed before applying.'; state.finishDisk!(); });
+  await expect(page.getByRole('alert')).toContainText('The disk changed before applying.'); await expect(page.getByRole('alert')).toContainText('A Windows operation may have already changed the disk.');
+  await expect(page.getByText('UI test disk change completed.', { exact: true })).toHaveCount(0); await expect(page.getByRole('heading', { name: 'Review your change' })).toHaveCount(0); await expect(nav.getByRole('button', { name: 'Home', exact: true })).toBeEnabled();
+  expect(await writeCalls(page, 'apply_disk_operation')).toEqual([{ name: 'apply_disk_operation', args: { planId: 41, confirmation: 'CONFIRM DISK 3' } }]); expect((await writeCalls(page, 'get_disk_inventory')).length).toBeGreaterThanOrEqual(2);
+});
+
+test('creating a partition reviews the chosen free space and filesystem before applying', async ({ page }) => {
+  await mockNative(page); await diskTools(page); await page.getByLabel('Disk operation', { exact: true }).selectOption('create');
+  await expect(page.getByLabel('Unallocated space', { exact: true })).toBeVisible(); await page.getByLabel('New partition size (MiB)', { exact: false }).fill('384'); await page.getByLabel('Filesystem', { exact: true }).selectOption('exFAT'); await page.getByLabel('Volume label', { exact: true }).fill('Archive');
+  await page.getByRole('button', { name: 'Review change', exact: true }).click();
+  expect((await writeCalls(page, 'preview_disk_operation'))[0].args.request).toEqual({ disk_id: 'ui-test-disk', partition_id: null, operation: 'create', size_bytes: 384 * MiB, offset_bytes: 601 * MiB, drive_letter: null, filesystem: 'exFAT', label: 'Archive' });
+  expect(await writeCalls(page, 'apply_disk_operation')).toHaveLength(0);
+  await page.getByLabel('Disk change confirmation').fill('CONFIRM DISK 3'); await page.getByRole('button', { name: 'Apply disk change', exact: true }).click();
+  await expect(page.getByText('UI test disk change completed.', { exact: true })).toBeVisible(); await expect(page.getByRole('heading', { name: 'Review your change' })).toHaveCount(0);
+});
+
+test('graphics tuning blocks invalid offsets and requires risk acknowledgment; failure stays explicit', async ({ page }) => {
+  await mockNative(page, { holdTuning: true }); await navigate(page, 'Tuning');
+  const input = page.getByLabel('Graphics clock offset', { exact: true }); const review = page.locator('.tuning-control').filter({ has: input }).getByRole('button', { name: 'Review', exact: true });
+  await expect(input).toHaveValue('0'); await expect(review).toBeDisabled();
+  for (const value of ['201', '-201', '150.5', '']) { await input.fill(value); await expect(review, `Offset ${value} cannot be reviewed`).toBeDisabled(); }
+  await input.fill('100'); await review.click(); const dialog = page.getByRole('dialog', { name: 'Apply graphics change?' });
+  await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused(); await expect(dialog.getByRole('button', { name: 'Apply change', exact: true })).toBeDisabled(); expect(await writeCalls(page, 'apply_gpu_tuning')).toHaveLength(0);
+  await dialog.getByLabel('I saved my work and understand this can cause instability.', { exact: true }).check(); await dialog.getByRole('button', { name: 'Apply change', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: 'Applying...', exact: true })).toBeDisabled(); await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeDisabled(); await page.keyboard.press('Escape'); await expect(dialog).toBeVisible();
+  await page.evaluate(() => { const state = (window as MockWindow).__SYSCTRL_UI_TEST__; state.tuningError = 'The graphics driver rejected the change.'; state.finishTuning!(); });
+  await expect(dialog).toHaveCount(0); await expect(page.getByRole('alert')).toContainText('The graphics driver rejected the change.'); await expect(page.getByText('UI test graphics change confirmed by readback.', { exact: true })).toHaveCount(0); await expect(input).toHaveValue('0');
+  expect(await writeCalls(page, 'apply_gpu_tuning')).toEqual([{ name: 'apply_gpu_tuning', args: { request: { device_id: 'ui-test-gpu', acknowledge_risk: true, action: { kind: 'graphics_offset', mhz: 100 } } } }]);
+});
+
+test('power tuning uses watts and refreshes the value returned by the driver', async ({ page }) => {
+  await mockNative(page); await navigate(page, 'Tuning');
+  const input = page.getByLabel('UI test NVIDIA GPU power limit in watts', { exact: true }); const review = page.locator('.tuning-control').filter({ has: input }).getByRole('button', { name: 'Review', exact: true });
+  await expect(input).toHaveValue('100'); for (const value of ['49.9', '150.1', '100']) { await input.fill(value); await expect(review).toBeDisabled(); }
+  await input.fill('90.5'); await review.click(); const dialog = page.getByRole('dialog', { name: 'Apply graphics change?' });
+  await dialog.getByLabel('I saved my work and understand this can cause instability.', { exact: true }).check(); await dialog.getByRole('button', { name: 'Apply change', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'UI test graphics change confirmed by readback.', exact: true })).toBeVisible(); await expect(input).toHaveValue('90.5'); await expect(review).toBeDisabled();
+  expect(await writeCalls(page, 'apply_gpu_tuning')).toEqual([{ name: 'apply_gpu_tuning', args: { request: { device_id: 'ui-test-gpu', acknowledge_risk: true, action: { kind: 'power_limit', milliwatts: 90500 } } } }]);
 });

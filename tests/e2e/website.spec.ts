@@ -7,23 +7,25 @@ const release = JSON.parse(readFileSync(new URL('../../public/releases.json', im
   downloads: { platform: string; arch: string; format: string; url: string; sha256: string }[];
 };
 const product = JSON.parse(readFileSync(new URL('../../public/product.json', import.meta.url), 'utf8')) as {
-  donation_qr?: { image_path: string; recipient_name: string; upi_id: string } | null;
+  donation_qr?: { image_path: string } | null;
 };
 const routes = ['', 'downloads/', 'donate/', 'docs/', 'roadmap/', 'changelog/', 'privacy/', 'terms/', 'support/'];
 
-test('every page loads accessibly under the GitHub project base', async ({ page }) => {
+test('every page loads accessibly without public source links', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   for (const route of routes) {
     const response = await page.goto(route);
     expect(response?.status(), route).toBe(200);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', `https://arjundineshmenon.github.io/SysCtrl/${route}`);
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', `https://sysctrl.arjundineshmenon1.chatgpt.site/${route}`);
     const accessibility = await new AxeBuilder({ page }).analyze();
     expect(accessibility.violations.filter(v => ['serious', 'critical'].includes(v.impact ?? '')), route).toEqual([]);
     for (const path of await page.locator('a[href^="/"]').evaluateAll(links => links.map(link => link.getAttribute('href')!))) {
-      expect(path, `${route}: ${path}`).toMatch(/^\/SysCtrl\//);
+      expect(path, `${route}: ${path}`).toMatch(/^\//);
     }
+    expect(await page.locator('body').innerText()).not.toMatch(/github|open.source|git clone/i);
+    await expect(page.locator('a[href*="github.com"],a[href*="github.io"]')).toHaveCount(0);
   }
   expect(errors).toEqual([]);
 });
@@ -51,7 +53,7 @@ test('the operating system and architecture chooser only offers published artifa
         await expect(visible).toHaveCount(artifacts.filter(d => d.arch === arch).length);
         for (const artifact of artifacts.filter(d => d.arch === arch)) {
           const option = visible.filter({ has: page.getByRole('link', { name: `Download ${artifact.format}`, exact: false }) });
-          await expect(option.getByRole('link', { name: /^Download / })).toHaveAttribute('href', artifact.url);
+          await expect(option.getByRole('link', { name: /^Download / })).toHaveAttribute('href', `https://sysctrl.arjundineshmenon1.chatgpt.site/installers/${new URL(artifact.url).pathname.split('/').pop()}`);
           await option.getByText('Verify this download').click();
           await expect(option.locator('code')).toHaveText(artifact.sha256);
         }
@@ -69,15 +71,23 @@ test('the home product preview and donation state are truthful', async ({ page }
   await expect(screenshot).toBeVisible();
   expect(await screenshot.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBeTruthy();
   await page.getByRole('link', { name: 'Find your download' }).click();
-  await expect(page).toHaveURL(/\/SysCtrl\/downloads\/$/);
+  await expect(page).toHaveURL(/\/downloads\/$/);
   await page.getByRole('link', { name: 'Support us' }).click();
   if (product.donation_qr?.image_path) {
-    await expect(page.getByRole('img', { name: /UPI donation QR code/ })).toBeVisible();
-    await expect(page.getByLabel('UPI ID')).toHaveValue(product.donation_qr.upi_id);
+    const image = page.getByRole('img', { name: 'Donation QR code' });
+    await expect(image).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Show donation QR' })).toHaveAttribute('aria-expanded', 'false');
+    await page.getByRole('button', { name: 'Show donation QR' }).click();
+    await expect(image).toBeVisible();
+    expect(await image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBeTruthy();
+    await expect(page.getByText('Your payment app shows the recipient before you confirm. Check that information there before paying.')).toBeVisible();
+    await expect(page.getByLabel('UPI ID')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Hide donation QR' }).click();
+    await expect(image).toBeHidden();
   } else {
     await expect(page.getByText('The donation QR is on its way.')).toBeVisible();
   }
-  await expect(page.getByRole('link', { name: 'Share feedback on GitHub' })).toBeVisible();
+  await expect(page.getByRole('main').getByRole('link', { name: 'Help & feedback', exact: false })).toBeVisible();
   expect(failures).toEqual([]);
 });
 

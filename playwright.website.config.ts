@@ -5,12 +5,12 @@ export default defineConfig({
   testMatch: 'website.spec.ts',
   timeout: 30000,
   fullyParallel: true,
-  use: { baseURL: 'http://127.0.0.1:4322/SysCtrl/', headless: true, screenshot: 'only-on-failure' },
+  use: { baseURL: 'http://127.0.0.1:4322/', headless: true, screenshot: 'only-on-failure' },
   webServer: {
     command: 'npm run build:website && npm run preview --workspace website -- --port 4322',
-    url: 'http://127.0.0.1:4322/SysCtrl/',
+    url: 'http://127.0.0.1:4322/',
     reuseExistingServer: false,
-    env: { SITE_BASE_PATH: '/SysCtrl/', SITE_URL: 'https://arjundineshmenon.github.io' },
+    env: { SITE_BASE_PATH: '/', SITE_URL: 'https://sysctrl.arjundineshmenon1.chatgpt.site', SITE_DOWNLOAD_ORIGIN: 'https://sysctrl.arjundineshmenon1.chatgpt.site/' },
     timeout: 120000,
   },
 });

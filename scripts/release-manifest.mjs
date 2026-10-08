@@ -2,11 +2,11 @@ import { createHash } from 'node:crypto';
 import { readFileSync, statSync, readdirSync } from 'node:fs';
 import { join, basename } from 'node:path';
 
-export function validateRelease(release, repositoryUrl) {
+export function validateRelease(release, downloadBase) {
   if (release.schema_version !== 1 || !['stable', 'beta'].includes(release.channel) || !Array.isArray(release.downloads)) throw new Error('Invalid release schema');
   const seen = new Set();
   for (const asset of release.downloads) {
-    const prefix = `${repositoryUrl}/releases/download/`;
+    const prefix = downloadBase?.startsWith('https://github.com/') ? `${downloadBase}/releases/download/` : `${downloadBase?.replace(/\/$/, '')}/`;
     if (!release.version || !release.published_at || Number.isNaN(Date.parse(release.published_at)) || !asset.url?.startsWith(prefix) || !/^[a-f0-9]{64}$/.test(asset.sha256) || !asset.minimum_os || !Number.isSafeInteger(asset.size_bytes) || asset.size_bytes <= 0) throw new Error('Incomplete or untrusted release artifact metadata');
     if (!['linux', 'macos', 'windows'].includes(asset.platform) || !['x86_64', 'aarch64', 'universal'].includes(asset.arch) || !['exe', 'deb', 'AppImage', 'dmg'].includes(asset.format)) throw new Error('Unsupported release platform, architecture, or format');
     const filename = decodeURIComponent(new URL(asset.url).pathname.split('/').pop());

@@ -1,13 +1,13 @@
 {
   "name": "sysctrl-website",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "astro dev --host 127.0.0.1 --port 4321",
     "build": "astro build",
     "preview": "astro preview --host 127.0.0.1",
-    "test:assets": "node --test scripts/donation-assets.test.mjs"
+    "test:assets": "node --test scripts/donation-assets.test.mjs scripts/sites-worker.test.mjs"
   },
   "dependencies": {
     "astro": "^7.3.5"

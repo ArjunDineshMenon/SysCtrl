@@ -1,12 +1,13 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import release from '../../../public/releases.json';
-import product from '../../../public/product.json';
 import { href, platformName, architectureName } from '../lib/site';
 interface Download { platform: string; arch: string; format: string; url: string; sha256: string; minimum_os: string; size_bytes: number }
 const downloads = release.downloads as Download[];
 const platforms = ['windows', 'linux', 'macos'];
 const isPreview = release.channel !== 'stable';
+const installerOrigin = import.meta.env.SITE_DOWNLOAD_ORIGIN;
+const downloadUrl = (url: string) => installerOrigin ? new URL(`installers/${new URL(url).pathname.split('/').pop()}`, installerOrigin).toString() : url;
 ---
 <Layout title="Download SysCtrl — Find your platform" description="Choose Windows, Linux, or macOS and find the available SysCtrl build, requirements, and file checksum.">
   <section class="page-title centered"><span class="eyebrow">MAKE YOURSELF AT HOME</span><h1>Your computer.<br /><em>Your download.</em></h1><p>Choose your operating system. We’ll show exactly what’s available.</p></section>
@@ -19,12 +20,12 @@ const isPreview = release.channel !== 'stable';
         <div class="download-heading"><div><span class="eyebrow">SYSCTRL FOR {platformName(platform).toUpperCase()}</span><h2>{artifacts.length ? 'A clearer view awaits.' : 'A little more time.'}</h2></div><span class="tag">{artifacts.length ? `${isPreview ? 'Development preview' : 'Release'} · ${release.version}` : 'No public build yet'}</span></div>
         {artifacts.length > 0 ? <>
           <label class="architecture-label" for={`architecture-${platform}`}>Your processor architecture</label><select id={`architecture-${platform}`} data-architecture-picker={platform}>{arches.map(arch => <option value={arch}>{architectureName(arch)}</option>)}</select>
-          <div class="artifact-list">{artifacts.map(d => <div class="download-option" data-architecture={d.arch} hidden={d.arch !== arches[0]}><div class="artifact-summary"><div><h3>{d.format} {platform === 'windows' ? 'installer' : 'package'}</h3><p>{architectureName(d.arch)} · {(d.size_bytes / 1048576).toFixed(1)} MB</p></div><a class="button primary" href={d.url}>Download {d.format} <span aria-hidden="true">↓</span></a></div><p class="minimum-os">Requires {d.minimum_os}</p><details><summary>Verify this download</summary><p>Compare the SHA-256 checksum of your downloaded file with this value. A checksum verifies file integrity; it does not establish publisher identity.</p><code>{d.sha256}</code></details></div>)}</div>
+          <div class="artifact-list">{artifacts.map(d => <div class="download-option" data-architecture={d.arch} hidden={d.arch !== arches[0]}><div class="artifact-summary"><div><h3>{d.format} {platform === 'windows' ? 'installer' : 'package'}</h3><p>{architectureName(d.arch)} · {(d.size_bytes / 1048576).toFixed(1)} MB</p></div><a class="button primary" href={downloadUrl(d.url)}>Download {d.format} <span aria-hidden="true">↓</span></a></div><p class="minimum-os">Requires {d.minimum_os}</p><details><summary>Verify this download</summary><p>Compare the SHA-256 checksum of your downloaded file with this value. A checksum verifies file integrity; it does not establish publisher identity.</p><code>{d.sha256}</code></details></div>)}</div>
           {isPreview && <div class="release-note"><strong>Unsigned development preview.</strong><p>These installers are unsigned. macOS builds are not notarized. Hardware coverage and long-term stability testing are ongoing; review the release notes and known issues before installing.</p></div>}
-        </> : <div class="empty-download"><span class="empty-symbol" aria-hidden="true">◌</span><p>{platform === 'macos' ? 'macOS builds need native validation before we offer a public download.' : platform === 'linux' ? 'Linux builds are being prepared and validated. There is no published package in the release manifest yet.' : 'A Windows preview is in development. There is no published installer in the release manifest yet.'}</p><a class="text-link" href={`${product.repository_url}#development`}>Build from source on GitHub <span aria-hidden="true">↗</span></a></div>}
+        </> : <div class="empty-download"><span class="empty-symbol" aria-hidden="true">◌</span><p>{platform === 'macos' ? 'macOS builds need native validation before we offer a public download.' : platform === 'linux' ? 'Linux builds are being prepared and validated. There is no published package in the release manifest yet.' : 'A Windows preview is in development. There is no published installer in the release manifest yet.'}</p><a class="text-link" href={href('roadmap/')}>See what’s next <span aria-hidden="true">↗</span></a></div>}
       </article>;
     })}
-    <div class="download-footer"><a href={release.notes_url ?? href('changelog/')}>Release notes <span aria-hidden="true">↗</span></a><a href={href('docs/')}>Installation guide</a><a href={href('support/')}>Need a hand?</a></div>
+    <div class="download-footer"><a href={href('changelog/')}>Release notes</a><a href={href('docs/')}>Installation guide</a><a href={href('support/')}>Need a hand?</a></div>
   </section>
   <section class="download-details"><article><h3>Honest about your hardware</h3><p>Available readings depend on your OS, drivers, and sensors. Missing readings are explained, rather than shown as zero.</p></article><article><h3>Advanced tools come later</h3><p>Overclocking, undervolting, fan writes, and partition changes are not included in these builds. Core monitoring is free.</p></article><article><h3>No account needed</h3><p>Start monitoring on your own computer. Your readings stay local unless you choose to export and share them.</p></article></section>
 </Layout>

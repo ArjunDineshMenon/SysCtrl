@@ -1,11 +1,18 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { FolderSearch, HardDrive, Folder, File, Square, RefreshCw } from 'lucide-react';
 import { command, demo, errorMessage } from '../bridge';
 import { bytes, number } from '../format';
 import type { HistoryStore } from '../history';
 import type { Snapshot, StorageItem, StorageScan } from '../types';
 import Chart from './Chart';
-export default function Storage({ snapshot, history }: { snapshot: Snapshot | null; history: HistoryStore }) {
+const DiskManager = lazy(() => import('./DiskManager'));
+export default function Storage({ snapshot, history, onDiskBusy }: { snapshot: Snapshot | null; history: HistoryStore; onDiskBusy: (busy: boolean) => void }) {
+  const [tab, setTab] = useState<'space' | 'partitions'>('space');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { onDiskBusy(busy); }, [busy, onDiskBusy]);
+  return <><div className="section-tabs" role="group" aria-label="Storage sections"><button disabled={busy} className={tab === 'space' ? 'selected' : ''} aria-pressed={tab === 'space'} onClick={() => setTab('space')}>Space & files</button><button disabled={busy} className={tab === 'partitions' ? 'selected' : ''} aria-pressed={tab === 'partitions'} onClick={() => setTab('partitions')}>Disk management</button></div>{tab === 'space' ? <Space snapshot={snapshot} history={history} /> : <Suspense fallback={<div className="panel empty-state">Opening disk management...</div>}><DiskManager onBusyChange={setBusy} /></Suspense>}</>;
+}
+function Space({ snapshot, history }: { snapshot: Snapshot | null; history: HistoryStore }) {
   const [scan, setScan] = useState<StorageScan | null>(null); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<'folders' | 'files'>('folders'); const [volumeId, setVolumeId] = useState('');
   const applyScan = useCallback((next: StorageScan | null) => {
@@ -39,7 +46,6 @@ export default function Storage({ snapshot, history }: { snapshot: Snapshot | nu
         <details className="scan-details"><summary>About these results</summary><p>Sizes are logical file sizes. Hard links, compressed files, sparse files, and changing contents can differ from actual disk use. Folder totals describe direct children of the selected folder.</p><p>{scan.inaccessible_entries.toLocaleString()} inaccessible entries · {scan.skipped_links.toLocaleString()} links skipped · {scan.depth_limited.toLocaleString()} folders beyond the depth limit</p><p>Scans stop after 60 seconds or 250,000 entries. Partial rows are marked. Nothing is deleted automatically.</p></details>
       </> : <div className="scan-placeholder"><FolderSearch size={28} /><p>{demo ? 'Preview an example scan using synthetic data.' : 'Start with Downloads or another folder you want to understand.'}</p></div>}
     </section>
-    <section className="panel roadmap-panel"><h2>Partition tools are in development</h2><p>Creating, resizing, cloning, and recovering partitions are planned for Storage Pro. This version does not modify partitions.</p><span className="badge neutral">Not available to purchase</span></section>
   </>;
 }
 function ScanRow({ item, folder, total }: { item: StorageItem; folder: boolean; total: number }) {

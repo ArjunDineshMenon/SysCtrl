@@ -112,6 +112,55 @@ pub async fn start_storage_scan(
         .map_err(|e| AppError::new("scan_failed", e))
 }
 #[tauri::command]
+pub async fn get_disk_inventory(
+    app: AppHandle,
+) -> Result<crate::disk_manager::DiskInventory, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<crate::disk_manager::DiskManager>().inventory()
+    })
+    .await
+    .map_err(|error| AppError::new("disk_worker_failed", error.to_string()))?
+    .map_err(|error| {
+        AppError::new(
+            "disk_inventory_failed",
+            format!("{}: {}", error.code, error.message),
+        )
+    })
+}
+#[tauri::command]
+pub async fn preview_disk_operation(
+    app: AppHandle,
+    request: crate::disk_manager::DiskRequest,
+) -> Result<crate::disk_manager::DiskPlan, crate::disk_manager::DiskError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<crate::disk_manager::DiskManager>()
+            .preview(request)
+    })
+    .await
+    .map_err(|_| crate::disk_manager::DiskError {
+        code: "disk_worker_failed".into(),
+        message: "The disk review could not finish.".into(),
+    })?
+}
+#[tauri::command]
+pub async fn apply_disk_operation(
+    app: AppHandle,
+    plan_id: u64,
+    confirmation: String,
+) -> Result<crate::disk_manager::DiskApplyResult, crate::disk_manager::DiskError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<crate::disk_manager::DiskManager>()
+            .apply(plan_id, confirmation)
+    })
+    .await
+    .map_err(|_| crate::disk_manager::DiskError {
+        code: "disk_worker_failed".into(),
+        message:
+            "The disk worker stopped. Refresh before continuing; a change may have been applied."
+                .into(),
+    })?
+}
+#[tauri::command]
 pub fn get_settings(state: tauri::State<'_, AppState>) -> Settings {
     state
         .settings
@@ -189,8 +238,9 @@ pub fn get_capabilities(state: tauri::State<'_, AppState>) -> serde_json::Value 
     let product: serde_json::Value =
         serde_json::from_str(include_str!("../../public/product.json")).unwrap_or_default();
     serde_json::json!({ "platform": std::env::consts::OS, "experimental": !cfg!(target_os = "windows"),
+        "administrator": crate::privileges::is_administrator(), "administrator_required": cfg!(target_os = "windows"),
         "fan_control": false, "gpu_sensors": cfg!(any(target_os = "linux", target_os = "windows")), "storage_analyzer": true,
-        "overclocking": false, "undervolting": false, "partition_writes": false,
+        "overclocking": cfg!(target_os = "windows"), "undervolting": false, "partition_writes": cfg!(target_os = "windows"),
         "updates_configured": product["updates_configured"],
         "metrics_status": *state.metrics_status.lock().unwrap_or_else(|e| e.into_inner()),
         "settings_warning": *state.settings_warning.lock().unwrap_or_else(|e| e.into_inner()),
@@ -204,18 +254,15 @@ pub fn open_support(app: AppHandle, destination: String) -> Result<(), AppError>
         "donate" => config["website_url"]
             .as_str()
             .map(|s| format!("{}/donate/", s.trim_end_matches('/'))),
-        "support" => config["support_url"].as_str().map(String::from),
-        "releases" => config["repository_url"]
+        "support" => config["website_url"]
             .as_str()
-            .map(|s| format!("{s}/releases")),
+            .map(|s| format!("{}/support/", s.trim_end_matches('/'))),
+        "releases" => config["website_url"]
+            .as_str()
+            .map(|s| format!("{}/changelog/", s.trim_end_matches('/'))),
         _ => return Err(AppError::new("invalid_destination", "Unknown destination")),
     }
-    .ok_or_else(|| {
-        AppError::new(
-            "not_configured",
-            "The donation website has not been configured yet",
-        )
-    })?;
+    .ok_or_else(|| AppError::new("not_configured", "The website has not been configured yet"))?;
     if !url.starts_with("https://") {
         return Err(AppError::new(
             "invalid_destination",

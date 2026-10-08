@@ -45,6 +45,17 @@ jobs:
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
       - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
       - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+      - name: Validate Windows storage operations on a disposable VHD
+        if: runner.os == 'Windows'
+        timeout-minutes: 12
+        shell: pwsh
+        run: |
+          $principal = [Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()
+          if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+            throw 'The Windows CI runner must provide an elevated token for the disposable VHD integration test.'
+          }
+          cargo test --manifest-path src-tauri/Cargo.toml --locked -- --ignored --exact disk_manager::vhd_tests::disposable_vhd_exercises_real_storage_operations --nocapture
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - run: cargo test --manifest-path sysctl-helper/Cargo.toml --locked
       - name: Build Windows and Linux installers
         if: runner.os != 'macOS'

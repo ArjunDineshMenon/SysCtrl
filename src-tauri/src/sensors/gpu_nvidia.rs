@@ -12,20 +12,11 @@ fn initialize_nvml() -> Result<Nvml, nvml_wrapper::error::NvmlError> {
 }
 #[cfg(target_os = "windows")]
 fn initialize_nvml() -> Result<Nvml, nvml_wrapper::error::NvmlError> {
-    // Use documented driver locations, never the application's working directory.
-    let candidates = [
-        std::env::var_os("SystemRoot")
-            .map(|root| std::path::PathBuf::from(root).join("System32/nvml.dll")),
-        std::env::var_os("ProgramW6432")
-            .map(|root| std::path::PathBuf::from(root).join("NVIDIA Corporation/NVSMI/nvml.dll")),
-    ];
-    for path in candidates
-        .into_iter()
-        .flatten()
-        .filter(|path| path.is_file())
-    {
-        if let Ok(nvml) = Nvml::builder().lib_path(path.as_os_str()).init() {
-            return Ok(nvml);
+    // The app can run elevated: derive this trusted path from Windows, never its environment.
+    if let Some(system) = crate::privileges::system_directory() {
+        let path = system.join("nvml.dll");
+        if path.is_file() {
+            return Nvml::builder().lib_path(path.as_os_str()).init();
         }
     }
     Err(nvml_wrapper::error::NvmlError::NotFound)

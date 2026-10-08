@@ -1,14 +1,17 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod alerts;
 mod collector;
+mod disk_manager;
 mod host;
 mod ipc;
 mod metrics;
+mod privileges;
 mod processes;
 mod sensors;
 mod settings;
 mod specs;
 mod storage;
+mod tuning;
 
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -32,8 +35,17 @@ fn main() {
         .invoke_handler(tauri::generate_handler![ipc::get_snapshot, ipc::get_host_info, ipc::get_system_specs,
             ipc::get_process_list, ipc::get_settings, ipc::save_settings, ipc::get_capabilities, ipc::get_alert_history,
             ipc::get_diagnostic_report, ipc::open_support, ipc::set_fan_speed, ipc::export_file,
-            ipc::start_storage_scan, ipc::get_storage_scan, ipc::cancel_storage_scan, ipc::end_process])
+            ipc::start_storage_scan, ipc::get_storage_scan, ipc::cancel_storage_scan, ipc::end_process,
+            tuning::get_tuning_status, tuning::apply_gpu_tuning,
+            ipc::get_disk_inventory, ipc::preview_disk_operation, ipc::apply_disk_operation])
         .setup(move |app| {
+            #[cfg(target_os = "windows")]
+            {
+                use tauri_plugin_autostart::ManagerExt;
+                if let Err(error) = app.autolaunch().disable() {
+                    log::warn!("Could not remove obsolete login startup entry: {error}");
+                }
+            }
             let settings_path = app.path().app_config_dir()?.join("settings.json");
             let (settings, warning) = match settings::Settings::load(&settings_path) {
                 Ok(s) => (s, None), Err(e) => { log::warn!("Settings not loaded: {e}");
@@ -41,6 +53,7 @@ fn main() {
             };
             let stop = Arc::new(AtomicBool::new(false));
             app.manage(storage::StorageAnalyzer::default());
+            app.manage(disk_manager::DiskManager::default());
             app.manage(ipc::AppState { settings: Mutex::new(settings), settings_path, settings_warning: Mutex::new(warning),
                 alerts: Mutex::new(alerts::AlertEngine::default()), alert_history: Mutex::new(Default::default()),
                 latest_snapshot: Mutex::new(None), process_system: Mutex::new(sysinfo::System::new()),
@@ -65,12 +78,22 @@ fn main() {
         })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.state::<disk_manager::DiskManager>().is_busy() {
+                    api.prevent_close();
+                    return;
+                }
                 let state = window.state::<ipc::AppState>();
                 if state.tray_available.load(Ordering::Relaxed) && state.settings.lock().unwrap_or_else(|e| e.into_inner()).close_to_tray { api.prevent_close(); let _ = window.hide(); }
             }
         })
         .build(tauri::generate_context!()).expect("Unable to initialize SysCtrl");
     app.run(|app, event| {
+        if let tauri::RunEvent::ExitRequested { api, .. } = &event {
+            if app.state::<disk_manager::DiskManager>().is_busy() {
+                api.prevent_exit();
+                return;
+            }
+        }
         if let tauri::RunEvent::Exit = event {
             app.state::<storage::StorageAnalyzer>().cancel_current();
             app.state::<ipc::AppState>()
