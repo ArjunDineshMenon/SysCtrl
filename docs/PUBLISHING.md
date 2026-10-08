@@ -1,30 +1,29 @@
 # Publishing SysCtrl
 
-The public website is https://arjundineshmenon.github.io/SysCtrl/. GitHub Pages uses the repository's Actions publishing source; no separate hosting account or server is required.
+The public website and installers live at https://sysctrl.arjundineshmenon1.chatgpt.site/. The application source repository stays private. Public pages and release metadata must not link to the source host. Preserve required third-party license notices.
 
-## Website
+## Build and release
 
-Changes to `website/`, public configuration, or the website workflow deploy from `main` after production-build browser checks. Pages has `contents: read`; only its deployment job has `pages: write` and `id-token: write`. Actions are pinned by commit.
+1. Keep the application, Cargo, Tauri, lockfile, and website versions aligned. Run the configuration, UI, native, and browser checks.
+2. Push reviewed source to the private build repository. Run **SysCtrl preview release** with a fresh immutable tag such as `v0.4.0-beta.1` and `publish=true`.
+3. All three native runners and browser tests must pass before private release assets are published. Windows additionally exercises real create/resize/format/delete/letter operations on a newly created disposable VHDX. It never targets a host disk.
+4. Download the release manifest and installers through the authenticated private build service. Verify filenames, versions, byte sizes, and SHA-256 values. Never publish authenticated source-host URLs as download links.
 
-`npm run test:e2e:website` builds and serves the actual `/SysCtrl/` project path. It checks navigation, accessibility, mobile layout, downloads, and donation configuration. The build copies public release/donation assets into the site; secrets never belong in this directory.
+## Mirror before switching links
 
-## Beta installers
+1. Reuse `website/site-host/.openai/hosting.json` and its existing Site project. Do not create a replacement Site.
+2. Keep `public/releases.json` on the currently working release. Set `SITE_URL` to the Site origin and `SITE_INSTALLER_MANIFEST` to the newly built private manifest, then run `node website/scripts/prepare-sites.mjs`. This adds immutable allowlisted filenames while retaining older downloads.
+3. Use the Sites skill's official source workflow to build, validate, push, package, save, and deploy the worker. Runtime upload credentials belong in the Site's secret environment variables, never source files or command arguments.
+4. Run `node scripts/mirror-installers.mjs <private-manifest.json> <installer-directory>`. Supply the upload token on its hidden stdin prompt. It validates local bytes, uploads only allowlisted files, and downloads each result anonymously to verify its exact bytes. Existing installer names cannot be overwritten.
+5. Run `scripts/sync-release-manifest.mjs` with private-build authentication in the process environment. It verifies source asset metadata and mirrored headers before writing first-party URLs to `public/releases.json`.
+6. Rebuild and deploy the final Site with that public manifest. Run `node scripts/verify-published-release.mjs` and browser checks against the live site without credentials. Check the OS chooser, actual Windows button download, QR reveal, mobile layout, and source-link absence.
 
-1. Keep `package.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, and `src-tauri/tauri.conf.json` versions aligned.
-2. Commit and push the reviewed source and lockfiles to `main`.
-3. Run **SysCtrl preview release** in Actions, initially with `publish=false` if reviewing artifacts. Choose a fresh immutable tag such as `v0.3.0-beta.1`.
-4. To publish, run it with `publish=true`. Windows, Ubuntu 24.04, and macOS runners execute checks and build NSIS, deb/AppImage, and universal DMG installers. The browser job verifies the app and website.
-5. Only after every required job passes, a release job creates a draft prerelease, uploads installers, `SHA256SUMS`, and `releases.json`, then publishes it. Published tags cannot be overwritten by the script; use a new beta number.
-6. A successful release workflow triggers Pages to reload the public manifest. The site validates asset URLs, sizes, and any GitHub-provided SHA-256 digests. It never invents installer links.
+The worker streams installers from object storage; it does not redirect visitors to the private repository. Old published installer objects remain immutable. A failed build or upload must leave current download links intact.
 
-Run `node scripts/verify-published-release.mjs v0.3.0-beta.1` to stream every public installer and compare its actual bytes and SHA-256 to the release manifest. It downloads without executing installers or storing their contents. Check the live OS/architecture chooser after Pages refreshes.
+## Donations, payments, and updates
 
-The current beta is unsigned. macOS ad-hoc signing is not Developer ID signing or notarization. Platform-native build success is not evidence of physical hardware certification. Do not promote this beta to stable until the manual gates in [RELEASE-GATES.md](RELEASE-GATES.md) pass.
+The app and website share `public/product.json` and the verified PNG in `public/donations/`. Only the image path is public configuration; name and UPI text are not displayed. The payment request necessarily contains recipient details. See [QR validation](QR-VALIDATION.md). QR contributions do not automatically confirm payment or unlock Pro.
 
-## Payments and updates
+Stripe and paid entitlements need an owner-configured payment account and a server that validates signed webhooks and issues verifiable licenses. No paid checkout or licensing service is configured in this beta.
 
-For a GPay donation QR, configure `public/product.json` with the verified owner-provided image, recipient name, and UPI ID. The app and website share the same configuration. Without these details both show an honest unavailable state. The QR never unlocks Pro.
-
-Stripe checkout/donations can use owner-created hosted HTTPS checkout links on the allowlisted Stripe domains. Paid entitlements require a separate server that verifies signed webhooks and issues validated licenses; GitHub Pages cannot run that server. There is no paid checkout or licensing service in this beta.
-
-Signed updates require securely stored signing keys, a configured public key/HTTPS endpoint, signed bundles, and interruption/tampering tests. The updater remains disabled until these exist. Keep private keys in GitHub Actions secrets, never repository files.
+Signed updates need securely stored signing keys, configured verification keys/endpoints, signed bundles, and interruption/tampering tests. Keep private keys out of source. Windows installers remain unsigned; macOS is not notarized. Complete [release gates](RELEASE-GATES.md) before promoting to stable.

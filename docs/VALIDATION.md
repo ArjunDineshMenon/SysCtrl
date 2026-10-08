@@ -1,5 +1,7 @@
 # Validation: 0.3.0 beta
 
+Historical validation is retained below. Current work is recorded in [0.4 validation](VALIDATION-0.4.md). Public downloads moved to the [SysCtrl website](https://sysctrl.arjundineshmenon1.chatgpt.site/downloads/) on 8 October 2026; old source-host links no longer provide anonymous downloads.
+
 Verified on 7 October 2026 in this workspace:
 
 | Check | Result |
