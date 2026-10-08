@@ -1,6 +1,6 @@
 # Publishing SysCtrl
 
-The public website and installers live at https://sysctrl.arjundineshmenon1.chatgpt.site/. The application source repository stays private. Public pages and release metadata must not link to the source host. Preserve required third-party license notices.
+The public website is also served at https://arjundineshmenon.github.io/SysCtrl/. Installers are streamed from https://sysctrl.arjundineshmenon1.chatgpt.site/, which hosts the matching full website and account API. Both website addresses must be updated for each release; updating only the latter leaves the original download page stale. The application source repository stays private. Public pages and release metadata must not link to the source host. Preserve required third-party license notices.
 
 ## Build and release
 
@@ -17,8 +17,14 @@ The public website and installers live at https://sysctrl.arjundineshmenon1.chat
 4. Run `node scripts/mirror-installers.mjs <private-manifest.json> <installer-directory>`. Supply the upload token on its hidden stdin prompt. It validates local bytes, uploads only allowlisted files, and downloads each result anonymously to verify its exact bytes. Existing installer names cannot be overwritten.
 5. Run `scripts/sync-release-manifest.mjs` with private-build authentication in the process environment. It verifies source asset metadata and mirrored headers before writing first-party URLs to `public/releases.json`.
 6. Rebuild and deploy the final Site with that public manifest. Run `node scripts/verify-published-release.mjs` and browser checks against the live site without credentials. Check the OS chooser, actual Windows button download, QR reveal, mobile layout, and source-link absence.
+7. Commit and push the verified public manifest. Run **Publish SysCtrl website** to build the `/SysCtrl/` static site and deploy it to the existing Pages project. This workflow verifies every public installer before publication and includes the donation image and `releases.json`. It also runs on relevant source pushes; use an explicit dispatch after a commit marked to skip push workflows.
+8. Run `node scripts/verify-website.mjs https://arjundineshmenon.github.io/SysCtrl/` and `node scripts/verify-website.mjs https://sysctrl.arjundineshmenon1.chatgpt.site/`. These checks require the live manifest to equal the local published manifest, exercise all installer links and the Windows download, and decode the displayed QR at mobile and desktop sizes.
 
 The worker streams installers from object storage; it does not redirect visitors to the private repository. Old published installer objects remain immutable. A failed build or upload must leave current download links intact.
+
+## App branding
+
+The canonical logo is the original vector in `website/public/favicon.svg`. Run `node scripts/generate-icons.mjs` to render Windows ICO (16–256 pixels), macOS ICNS, and native-resolution PNG assets. Do not upscale a screenshot or a tiny ICO. The app imports this same vector for its sidebar. Commit the generated desktop assets before building installers; website changes alone cannot replace icons inside an already published installer. Each icon change requires a fresh app version and immutable installers.
 
 ## Donations, payments, and updates
 
