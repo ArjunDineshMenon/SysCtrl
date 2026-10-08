@@ -1,6 +1,28 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import release from '../../../public/releases.json';
-import { href } from '../lib/site';
+import { href, windowsToolsAvailable } from '../lib/site';
 ---
-<Layout title="What’s new in SysCtrl"><section class="page-title"><span class="eyebrow">WHAT’S NEW</span><h1>Good things,<br /><em>taking shape.</em></h1><p>Changes to the app, with release status kept clear.</p></section><article class="prose"><span class="tag">{release.downloads.length ? `${release.channel} · ${release.version}` : 'Development preview · 0.3.0'}</span><h2>A simpler place for your computer</h2><ul><li>Six clear sections: Home, Activity, Storage, Tuning, Support SysCtrl, and Settings.</li><li>Per-core CPU readings, clearer memory and storage summaries, and expandable hardware details.</li><li>Searchable app activity, bounded session history, exports, and sustained threshold alerts.</li><li>Process management with confirmation and operating-system permission checks.</li><li>A cancellable, read-only folder space analyzer. It does not delete files or modify partitions.</li><li>Advanced sections load on demand, with local diagnostics, optional metrics, and tray support.</li><li>A dedicated support section with optional GPay QR configuration; no active payment request until the developer supplies the QR.</li><li>A minimal website with operating-system and architecture selection and verified release-manifest-backed downloads.</li></ul><h2>Release status</h2><p>Only files listed in the published release manifest appear on the <a href={href('downloads/')}>Downloads page</a>. Public beta installers are unsigned; macOS builds are not notarized. macOS and physical Linux hardware need further validation. Check the linked release notes for requirements and known issues.</p><h2>Still ahead</h2><p>Paid tuning, undervolting, fan writes, and partition operations are not included. Donations are voluntary and do not unlock Pro. Follow the <a href={href('roadmap/')}>roadmap</a> for the next milestones.</p></article></Layout>
+<Layout title="What’s new in SysCtrl">
+  <section class="page-title"><span class="eyebrow">WHAT’S NEW</span><h1>Good things,<br /><em>taking shape.</em></h1><p>Changes to the app, with release status kept clear.</p></section>
+  <article class="prose">
+    <span class="tag">{release.downloads.length ? release.channel + ' · ' + release.version : 'Development preview'}</span>
+    {windowsToolsAvailable && <><h2>More control on Windows</h2><ul>
+      <li>The Windows app requests administrator access when opened. Automatic login startup is disabled because these tools need consent.</li>
+      <li>NVIDIA tuning discovers supported power limits, graphics and memory clock offsets, and clock locks. Controls use the limits reported by your driver. Unsupported controls stay unavailable.</li>
+      <li>Storage now includes physical disks, partition maps, NTFS shrink and extend, partition creation, data-volume formatting and deletion, and drive-letter changes.</li>
+      <li>Disk actions require a fresh preview and exact confirmation. Protected, encrypted, dynamic, and unsupported layouts are refused. The app waits for a running disk operation before closing.</li>
+      <li>Donation buttons reveal the same verified QR in the app and website. Public downloads work without an account.</li>
+    </ul></>}
+    <h2>A simpler place for your computer</h2><ul>
+      <li>Six clear sections: Home, Activity, Storage, Tuning, Support SysCtrl, and Settings.</li>
+      <li>Per-core CPU readings, memory and storage summaries, and expandable hardware details.</li>
+      <li>Searchable app activity, bounded session history, exports, and sustained threshold alerts.</li>
+      <li>Process management with confirmation and operating-system permission checks.</li>
+      <li>A cancellable, read-only folder space analyzer, separate from the disk-management tools.</li>
+      <li>Advanced sections load on demand, with local diagnostics, optional metrics, and tray support.</li>
+    </ul>
+    <h2>Release status</h2><p>Only verified files appear on the <a href={href('downloads/')}>Downloads page</a>. Beta installers are unsigned; macOS builds are not notarized. Windows storage actions are tested on a disposable virtual disk. Physical GPU tuning, clean install and recovery testing, Linux desktop hardware, and macOS hardware need further validation. Back up data before changing partitions.</p>
+    <h2>Still ahead</h2><p>Undervolting, manual fan control, partition moving, cloning, recovery, paid licensing, and signed updates remain in development. Linux and macOS currently provide monitoring rather than these Windows controls. Donations are voluntary and do not unlock Pro. Follow the <a href={href('roadmap/')}>roadmap</a> for the next milestones.</p>
+  </article>
+</Layout>

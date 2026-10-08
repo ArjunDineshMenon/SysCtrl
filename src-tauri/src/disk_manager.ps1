@@ -2,18 +2,21 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2.0
 $ProgressPreference = 'SilentlyContinue'
 $PSModuleAutoLoadingPreference = 'None'
-[Console]::InputEncoding = [Text.UTF8Encoding]::new($false)
+# The fixed loader sets UTF-8 before reading the script line. Do not reset
+# Console.In here: its reader may already have buffered part of the JSON.
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 Import-Module ($PSHOME + '\Modules\Microsoft.PowerShell.Management\Microsoft.PowerShell.Management.psd1')
 Import-Module (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1')
 Import-Module (Join-Path $PSHOME 'Modules\CimCmdlets\CimCmdlets.psd1')
 Import-Module (Join-Path $PSHOME 'Modules\Storage\Storage.psd1')
 
-function Get-Snapshot {
+function Get-Snapshot($resizeDiskId, $resizePartitionId) {
     $script:NativeDisks = @{}; $script:NativePartitions = @{}
     $elevated = ([Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
     $encrypted = @(); $encryptionKnown = $false
-    try { $encrypted = @(CimCmdlets\Get-CimInstance -Namespace 'root/CIMV2/Security/MicrosoftVolumeEncryption' -ClassName Win32_EncryptableVolume); $encryptionKnown = $true } catch {}
+    [Console]::Error.WriteLine('Checking volume encryption status.')
+    try { $encrypted = @(CimCmdlets\Get-CimInstance -Namespace 'root/CIMV2/Security/MicrosoftVolumeEncryption' -ClassName Win32_EncryptableVolume -OperationTimeoutSec 10); $encryptionKnown = $true } catch {}
+    [Console]::Error.WriteLine('Reading physical disk layouts.')
     $result = @()
     foreach ($d in @(Storage\Get-Disk)) {
         $diskId = '{0}|{1}|{2}|{3}' -f ([string]$d.UniqueId).Trim(), [string]$d.Guid, [string]$d.Signature, [string]$d.Size
@@ -31,9 +34,12 @@ function Get-Snapshot {
                     }
                 }
             }
-            $bounds = $null
-            if ($v -and $v.FileSystem -eq 'NTFS') { try { $bounds = $p | Storage\Get-PartitionSupportedSize } catch {} }
             $partitionId = '{0}|{1}|{2}' -f [string]$p.Guid, [string]$p.Offset, [string]$p.PartitionNumber
+            $bounds = $null
+            if ($resizeDiskId -ceq $diskId -and $resizePartitionId -ceq $partitionId -and $v -and $v.FileSystem -eq 'NTFS') {
+                [Console]::Error.WriteLine('Calculating the selected NTFS partition resize limits.')
+                try { $bounds = $p | Storage\Get-PartitionSupportedSize } catch {}
+            }
             $script:NativePartitions[($diskId + '|' + $partitionId)] = $p
             $gpt = ([string]$p.GptType).Trim('{}').ToLowerInvariant()
             $data = ($d.PartitionStyle -eq 'GPT' -and $gpt -eq 'ebd0a0a2-b9e5-4433-87c0-68b6b72699c7') -or ($d.PartitionStyle -eq 'MBR' -and [int]$p.MbrType -eq 7)
@@ -97,11 +103,13 @@ public static class SysCtrlVolumeLock {
 $createdPartition = $false
 try {
     $inputData = [Console]::In.ReadToEnd() | ConvertFrom-Json
-    if ($inputData.mode -eq 'inventory') { Get-Snapshot | ConvertTo-Json -Compress -Depth 12; exit 0 }
+    if ($inputData.mode -eq 'inventory') { Get-Snapshot $inputData.resize_disk_id $inputData.resize_partition_id | ConvertTo-Json -Compress -Depth 12; exit 0 }
     if ($inputData.mode -ne 'apply') { throw 'Unsupported disk command.' }
-    $snapshot = Get-Snapshot
-    if (-not $snapshot.elevated) { throw 'Administrator access is required.' }
     $r = $inputData.request
+    $resizeDisk = $null; $resizePartition = $null
+    if ($r.operation -eq 'resize') { $resizeDisk = $r.disk_id; $resizePartition = $r.partition_id }
+    $snapshot = Get-Snapshot $resizeDisk $resizePartition
+    if (-not $snapshot.elevated) { throw 'Administrator access is required.' }
     $found = @($snapshot.disks | Where-Object { $_.id -ceq $r.disk_id })
     if ($found.Count -ne 1) { throw 'The disk identity is missing or ambiguous.' }
     $d = $found[0]; Assert-Guard $d $inputData.guard

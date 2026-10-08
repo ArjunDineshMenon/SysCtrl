@@ -9,6 +9,8 @@ const MIN_PARTITION: u64 = 32 * ALIGNMENT;
 const PLAN_LIFETIME_MS: u64 = 120_000;
 #[cfg(any(target_os = "windows", test))]
 const SCRIPT: &str = include_str!("disk_manager.ps1");
+#[cfg(any(target_os = "windows", test))]
+const BOOTSTRAP: &str = "[Console]::InputEncoding=[Text.UTF8Encoding]::new($false); $s=[Console]::In.ReadLine(); & ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($s))))";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DiskError {
@@ -142,13 +144,13 @@ impl DiskManager {
         self.state.lock().unwrap_or_else(|e| e.into_inner()).busy
     }
     pub fn inventory(&self) -> Result<DiskInventory, DiskError> {
-        inventory()
+        inventory(None)
     }
     pub fn preview(&self, request: DiskRequest) -> Result<DiskPlan, DiskError> {
         if self.is_busy() {
             return Err(DiskError::new("busy", "A disk operation is still running."));
         }
-        let inventory = self.inventory()?;
+        let inventory = inventory(Some(&request))?;
         self.preview_inventory(request, &inventory, now_ms())
     }
     fn preview_inventory(
@@ -209,6 +211,14 @@ impl DiskManager {
         if partition.is_some_and(|p| p.is_boot) {
             warnings.push("This is the running Windows volume. Windows' current supported NTFS bounds are enforced; unmovable files may limit shrinking.".into());
         }
+        if request.operation == DiskOperation::Resize {
+            let p = partition.unwrap();
+            warnings.push(format!(
+                "Windows currently supports {}–{} MiB for this partition. Bounds are checked again before applying.",
+                p.min_size_bytes.unwrap().div_ceil(ALIGNMENT),
+                p.max_size_bytes.unwrap() / ALIGNMENT
+            ));
+        }
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if state.busy {
             return Err(DiskError::new("busy", "A disk operation is still running."));
@@ -268,7 +278,7 @@ impl DiskManager {
             state.pending.take().unwrap()
         };
         let _busy = BusyGuard(self.state.clone());
-        let current = self.inventory()?;
+        let current = inventory(Some(&pending.plan.request))?;
         if !current.elevated {
             return Err(DiskError::new(
                 "administrator_required",
@@ -593,7 +603,7 @@ fn validate_request<'a>(
     Ok((d, Some(p)))
 }
 
-fn inventory() -> Result<DiskInventory, DiskError> {
+fn inventory(request: Option<&DiskRequest>) -> Result<DiskInventory, DiskError> {
     if !cfg!(target_os = "windows") {
         return Ok(DiskInventory {
             supported: false,
@@ -604,7 +614,15 @@ fn inventory() -> Result<DiskInventory, DiskError> {
             ),
         });
     }
-    let value = run_script(&serde_json::json!({"mode":"inventory"}), false)?;
+    // Shrink-limit analysis can be slow on large NTFS volumes. Only query the
+    // selected resize target, never every volume while browsing the disk map.
+    let resize = request.filter(|r| r.operation == DiskOperation::Resize);
+    let value = run_script(
+        &serde_json::json!({"mode":"inventory",
+        "resize_disk_id":resize.map(|r| &r.disk_id),
+        "resize_partition_id":resize.and_then(|r| r.partition_id.as_ref())}),
+        false,
+    )?;
     let mut result: DiskInventory = serde_json::from_value(value).map_err(|e| {
         DiskError::new(
             "invalid_inventory",
@@ -670,11 +688,11 @@ fn run_script(payload: &serde_json::Value, mutating: bool) -> Result<serde_json:
         )
     })?;
     let executable = system.join("WindowsPowerShell/v1.0/powershell.exe");
-    // Indentation is insignificant in this fixed script, including its C# here-string.
-    // Compact it to stay below Windows' 32,767-character process command-line limit.
-    let compact = SCRIPT.lines().map(str::trim).collect::<Vec<_>>().join("\n");
+    // Only this short fixed loader is a command-line argument. The embedded,
+    // trusted script is the first stdin line; typed JSON remains data after it.
+    // This avoids Windows' command-line size limit without a writable script file.
     let script = base64(
-        &compact
+        &BOOTSTRAP
             .encode_utf16()
             .flat_map(u16::to_le_bytes)
             .collect::<Vec<_>>(),
@@ -711,8 +729,12 @@ fn run_script(payload: &serde_json::Value, mutating: bool) -> Result<serde_json:
             )
         })?;
     let mut stdin = child.stdin.take().unwrap();
-    let input = serde_json::to_vec(payload)
-        .map_err(|e| DiskError::new("invalid_request", e.to_string()))?;
+    let mut input = base64(SCRIPT.as_bytes()).into_bytes();
+    input.push(b'\n');
+    input.extend(
+        serde_json::to_vec(payload)
+            .map_err(|e| DiskError::new("invalid_request", e.to_string()))?,
+    );
     let writer = thread::spawn(move || stdin.write_all(&input));
     fn drain(mut reader: impl Read, cap: usize) -> Vec<u8> {
         let mut result = Vec::new();
@@ -756,7 +778,13 @@ fn run_script(payload: &serde_json::Value, mutating: bool) -> Result<serde_json:
     if timed_out {
         return Err(DiskError::new(
             "inventory_timeout",
-            "Windows disk discovery took too long. No disk changes were requested.",
+            format!(
+                "Windows disk discovery took too long. No disk changes were requested. {}",
+                String::from_utf8_lossy(&errors)
+                    .chars()
+                    .take(350)
+                    .collect::<String>()
+            ),
         ));
     }
     let parsed = serde_json::from_slice::<serde_json::Value>(&output);
@@ -1071,10 +1099,10 @@ mod tests {
         assert_eq!(base64(b"f"), "Zg==");
         assert_eq!(base64(b"fo"), "Zm8=");
         assert_eq!(base64(b"foo"), "Zm9v");
-        let compact = SCRIPT.lines().map(str::trim).collect::<Vec<_>>().join("\n");
+        assert!(SCRIPT.len() < 128 * 1024);
         assert!(
             base64(
-                &compact
+                &BOOTSTRAP
                     .encode_utf16()
                     .flat_map(u16::to_le_bytes)
                     .collect::<Vec<_>>()

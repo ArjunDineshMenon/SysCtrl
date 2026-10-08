@@ -1,3 +1,6 @@
+import release from '../../../public/releases.json';
+const [major, minor] = release.version.split('.').map(Number);
+export const windowsToolsAvailable = release.downloads.length > 0 && (major > 0 || minor >= 4);
 export const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 export const href = (path = '') => `${base}/${path.replace(/^\//, '')}`;
 export const platformName = (value: string) => ({ windows: 'Windows', linux: 'Linux', macos: 'macOS' }[value] ?? value);

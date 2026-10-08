@@ -3,6 +3,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { readFileSync } from 'node:fs';
 
 const release = JSON.parse(readFileSync(new URL('../../public/releases.json', import.meta.url), 'utf8')) as {
+  version: string;
   channel: string;
   downloads: { platform: string; arch: string; format: string; url: string; sha256: string }[];
 };
@@ -60,7 +61,10 @@ test('the operating system and architecture chooser only offers published artifa
       }
     }
   }
-  await expect(page.getByText('Overclocking, undervolting, fan writes, and partition changes are not included in these builds. Core monitoring is free.')).toBeVisible();
+  const [major, minor] = release.version.split('.').map(Number);
+  await expect(page.getByText(major > 0 || minor >= 4
+    ? 'Windows includes supported NVIDIA clock and power controls, plus reviewed partition operations. Undervolting, fan writes, cloning, and recovery are still in development.'
+    : 'Overclocking, undervolting, fan writes, and partition changes are not included in these builds. Core monitoring is free.')).toBeVisible();
 });
 
 test('the home product preview and donation state are truthful', async ({ page }) => {

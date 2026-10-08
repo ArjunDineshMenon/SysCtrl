@@ -1,7 +1,7 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import release from '../../../public/releases.json';
-import { href, platformName, architectureName } from '../lib/site';
+import { href, platformName, architectureName, windowsToolsAvailable } from '../lib/site';
 interface Download { platform: string; arch: string; format: string; url: string; sha256: string; minimum_os: string; size_bytes: number }
 const downloads = release.downloads as Download[];
 const platforms = ['windows', 'linux', 'macos'];
@@ -27,7 +27,7 @@ const downloadUrl = (url: string) => installerOrigin ? new URL(`installers/${new
     })}
     <div class="download-footer"><a href={href('changelog/')}>Release notes</a><a href={href('docs/')}>Installation guide</a><a href={href('support/')}>Need a hand?</a></div>
   </section>
-  <section class="download-details"><article><h3>Honest about your hardware</h3><p>Available readings depend on your OS, drivers, and sensors. Missing readings are explained, rather than shown as zero.</p></article><article><h3>Advanced tools come later</h3><p>Overclocking, undervolting, fan writes, and partition changes are not included in these builds. Core monitoring is free.</p></article><article><h3>No account needed</h3><p>Start monitoring on your own computer. Your readings stay local unless you choose to export and share them.</p></article></section>
+  <section class="download-details"><article><h3>Honest about your hardware</h3><p>Available readings depend on your OS, drivers, and sensors. Missing readings are explained, rather than shown as zero.</p></article><article><h3>{windowsToolsAvailable ? 'More control on Windows' : 'Advanced tools come later'}</h3><p>{windowsToolsAvailable ? 'Windows includes supported NVIDIA clock and power controls, plus reviewed partition operations. Undervolting, fan writes, cloning, and recovery are still in development.' : 'Overclocking, undervolting, fan writes, and partition changes are not included in these builds. Core monitoring is free.'}</p></article><article><h3>No account needed</h3><p>Start monitoring on your own computer. Your readings stay local unless you choose to export and share them.</p></article></section>
 </Layout>
 <script>
   const choices = document.querySelectorAll<HTMLButtonElement>('[data-platform]');
