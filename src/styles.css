@@ -21,3 +21,4 @@
 .tuning-slider{accent-color:var(--accent);width:100%;max-width:240px;min-width:100px}.profile-slots{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0}.profile-slots button{min-width:42px}.profile-slots [aria-pressed=true]{border-color:var(--accent);color:var(--accent)}.pro-intro{display:flex;gap:16px;align-items:center;justify-content:space-between}.tuning-prices{font-size:13px;color:var(--muted)}.profile-notice{min-height:1.5em}.tuning-control>div:first-child{flex:1}.tuning-control>div:first-child input[type=range]{display:block;margin-top:12px}.tuning-platforms{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:16px;margin-top:20px}.tuning-platforms h3{font-size:14px;margin:0 0 6px}.tuning-platforms p{font-size:13px;color:var(--muted);margin:0}
 
 .amd-terms pre{max-height:190px;overflow:auto;white-space:pre-wrap;font:12px/1.6 inherit}.amd-terms{margin:16px 0}
+img.brand-mark{background:transparent;object-fit:contain}

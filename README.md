@@ -2,7 +2,7 @@
 
 A readable, private desktop system monitor built with Tauri 2, Rust, React, and TypeScript.
 
-**Public beta, version 0.5.0.** Windows is the primary beta target. Linux and macOS builds are experimental; sensor coverage depends on the operating system, hardware, and installed drivers. Installers are currently unsigned, and macOS builds are not notarized.
+**Public beta, version 0.5.1.** Windows is the primary beta target. Linux and macOS builds are experimental; sensor coverage depends on the operating system, hardware, and installed drivers. Installers are currently unsigned, and macOS builds are not notarized.
 
 Visit [SysCtrl](https://sysctrl.arjundineshmenon1.chatgpt.site/) for public downloads, release notes, and support. Installers are mirrored independently of the private source repository, with OS/architecture requirements and SHA-256 checksums.
 

@@ -1,0 +1,44 @@
+name: Publish SysCtrl website
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'website/**'
+      - 'public/**'
+      - 'package-lock.json'
+      - '.github/workflows/website.yml'
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: sysctrl-pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run check:config
+      - name: Verify published installers before exposing download links
+        run: node scripts/verify-published-release.mjs
+      - run: npm run build:website
+        env:
+          SITE_URL: https://arjundineshmenon.github.io
+          SITE_BASE_PATH: /SysCtrl/
+      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
+        with:
+          path: website/dist
+      - name: Publish website
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e

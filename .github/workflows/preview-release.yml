@@ -8,7 +8,7 @@ on:
         default: false
       tag:
         description: Immutable beta tag (vX.Y.Z-beta.N)
-        default: v0.5.0-beta.1
+        default: v0.5.1-beta.1
         required: true
 permissions:
   contents: read

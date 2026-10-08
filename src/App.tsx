@@ -5,6 +5,7 @@ import { useMonitor } from './useMonitor';
 import { defaultSettings, type Settings, type Capabilities, type Specs } from './types';
 import Overview from './components/Overview';
 import { version } from '../package.json';
+import brandLogo from '../website/public/favicon.svg';
 const Activity = lazy(() => import('./components/Activity'));
 const Storage = lazy(() => import('./components/Storage'));
 const Tuning = lazy(() => import('./components/Tuning'));
@@ -52,7 +53,7 @@ function Shell() {
   const openHistory = () => { setActivityTab('history'); setPage('activity'); };
   return <div className="app-shell">
     <a href="#main-content" className="skip-link">Skip to content</a>
-    <aside className="sidebar"><a href="#home" className="brand" aria-label="SysCtrl home" aria-disabled={diskBusy || tuningBusy} onClick={e => { e.preventDefault(); if (!diskBusy && !tuningBusy) setPage('home'); }}><span className="brand-mark"><ActivityIcon size={22} /></span><span>SysCtrl<small>A clearer view</small></span></a>
+    <aside className="sidebar"><a href="#home" className="brand" aria-label="SysCtrl home" aria-disabled={diskBusy || tuningBusy} onClick={e => { e.preventDefault(); if (!diskBusy && !tuningBusy) setPage('home'); }}><img className="brand-mark" src={brandLogo} width="36" height="36" alt="" /><span>SysCtrl<small>A clearer view</small></span></a>
       <span className="nav-label">YOUR COMPUTER</span><nav aria-label="Main navigation">{navigation.map(n => <button key={n.id} disabled={(diskBusy && n.id !== 'storage') || (tuningBusy && n.id !== 'tuning')} aria-label={n.label} title={n.label} className={`nav-item ${n.id === 'support' ? 'support-nav' : ''} ${page === n.id ? 'active' : ''}`} aria-current={page === n.id ? 'page' : undefined} onClick={() => setPage(n.id)}><n.icon size={18} /><span>{n.label}</span>{page === n.id && <span className="nav-indicator" />}</button>)}</nav>
       <div className="sidebar-bottom"><div className="sidebar-version"><span className="tiny-dot" />On your device<span>v{version}</span></div></div>
     </aside>
