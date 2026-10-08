@@ -128,6 +128,22 @@ pub async fn get_disk_inventory(
     })
 }
 #[tauri::command]
+pub async fn inspect_disk_resize(
+    app: AppHandle,
+    disk_id: String,
+    partition_id: String,
+) -> Result<crate::disk_manager::DiskResizeAssessment, crate::disk_manager::DiskError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<crate::disk_manager::DiskManager>()
+            .inspect_resize(disk_id, partition_id)
+    })
+    .await
+    .map_err(|_| crate::disk_manager::DiskError {
+        code: "disk_worker_failed".into(),
+        message: "The resize check could not finish. No change was requested.".into(),
+    })?
+}
+#[tauri::command]
 pub async fn preview_disk_operation(
     app: AppHandle,
     request: crate::disk_manager::DiskRequest,

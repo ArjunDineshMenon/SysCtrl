@@ -39,7 +39,7 @@ fn main() {
             ipc::get_diagnostic_report, ipc::open_support, ipc::set_fan_speed, ipc::export_file,
             ipc::start_storage_scan, ipc::get_storage_scan, ipc::cancel_storage_scan, ipc::end_process,
             tuning::get_tuning_status, tuning::apply_gpu_tuning,
-            ipc::get_disk_inventory, ipc::preview_disk_operation, ipc::apply_disk_operation])
+            ipc::get_disk_inventory, ipc::inspect_disk_resize, ipc::preview_disk_operation, ipc::apply_disk_operation])
         .setup(move |app| {
             #[cfg(target_os = "windows")]
             {

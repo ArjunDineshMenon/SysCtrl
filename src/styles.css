@@ -22,3 +22,11 @@
 
 .amd-terms pre{max-height:190px;overflow:auto;white-space:pre-wrap;font:12px/1.6 inherit}.amd-terms{margin:16px 0}
 img.brand-mark{background:transparent;object-fit:contain}
+
+.disk-resize-guide { margin: 24px 0; padding: 20px; border: 1px solid var(--border); border-radius: 12px; }
+.disk-resize-guide .panel-heading { gap: 16px; flex-wrap: wrap; }
+.disk-resize-guide .details { margin: 16px 0; }
+
+button.disk-segment { border: 1px solid transparent; color: var(--text); text-align: left; }
+button.disk-segment[aria-pressed=true] { border-color: var(--accent); }
+button.disk-segment:focus-visible { outline-offset: -3px; }

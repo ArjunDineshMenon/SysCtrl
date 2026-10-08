@@ -83,6 +83,18 @@ pub struct UnallocatedRange {
     pub offset_bytes: u64,
     pub size_bytes: u64,
 }
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DiskResizeAssessment {
+    pub disk_id: String,
+    pub partition_id: String,
+    pub current_size_bytes: u64,
+    pub min_size_bytes: Option<u64>,
+    pub max_size_bytes: Option<u64>,
+    pub expandable_bytes: u64,
+    pub non_adjacent_free_bytes: u64,
+    pub explanation: String,
+    pub blocked_reason: Option<String>,
+}
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum DiskOperation {
@@ -91,6 +103,9 @@ pub enum DiskOperation {
     DriveLetter,
     Format,
     Delete,
+    Optimize,
+    CheckFilesystem,
+    Rename,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -146,6 +161,26 @@ impl DiskManager {
     pub fn inventory(&self) -> Result<DiskInventory, DiskError> {
         inventory(None)
     }
+    pub fn inspect_resize(
+        &self,
+        disk_id: String,
+        partition_id: String,
+    ) -> Result<DiskResizeAssessment, DiskError> {
+        if self.is_busy() {
+            return Err(DiskError::new("busy", "A disk operation is still running."));
+        }
+        let request = DiskRequest {
+            disk_id,
+            partition_id: Some(partition_id),
+            operation: DiskOperation::Resize,
+            size_bytes: None,
+            offset_bytes: None,
+            drive_letter: None,
+            filesystem: None,
+            label: None,
+        };
+        assess_resize(&inventory(Some(&request))?, &request)
+    }
     pub fn preview(&self, request: DiskRequest) -> Result<DiskPlan, DiskError> {
         if self.is_busy() {
             return Err(DiskError::new("busy", "A disk operation is still running."));
@@ -174,6 +209,9 @@ impl DiskManager {
             DiskOperation::DriveLetter => "CHANGE LETTER",
             DiskOperation::Format => "FORMAT",
             DiskOperation::Delete => "DELETE",
+            DiskOperation::Optimize => "OPTIMIZE",
+            DiskOperation::CheckFilesystem => "SCAN",
+            DiskOperation::Rename => "RENAME",
         };
         let summary = match request.operation {
             DiskOperation::Resize => format!(
@@ -197,8 +235,18 @@ impl DiskManager {
             DiskOperation::Delete => format!(
                 "Delete {target} and its filesystem. All files on it will become inaccessible."
             ),
+            DiskOperation::Optimize => format!("Optimize {target} using Windows' media-aware storage maintenance."),
+            DiskOperation::CheckFilesystem => format!("Scan the NTFS filesystem on {target} for errors, without repairing it or taking it offline."),
+            DiskOperation::Rename => format!("Rename {target} to {} without formatting or deleting its files.", request.label.as_deref().filter(|label| !label.is_empty()).unwrap_or("an empty label")),
         };
-        let mut warnings = vec!["Back up important files first. Partition operations cannot be undone reliably.".into(), "Keep SysCtrl open and connected to power until Windows finishes. Applying cannot be cancelled.".into()];
+        let mut warnings = vec![
+            if matches!(request.operation, DiskOperation::Optimize | DiskOperation::CheckFilesystem) {
+                "Keep a current backup. Drive maintenance can take time and creates additional disk activity.".into()
+            } else {
+                "Back up important files first. Partition operations cannot be undone reliably.".into()
+            },
+            "Keep SysCtrl open and connected to power until Windows finishes. Applying cannot be cancelled.".into(),
+        ];
         if matches!(
             request.operation,
             DiskOperation::Delete | DiskOperation::Format
@@ -208,8 +256,14 @@ impl DiskManager {
         if request.operation == DiskOperation::Create {
             warnings.push("Creation and formatting are separate Windows steps. If formatting fails, the new partition may remain; refresh the layout before another action.".into());
         }
+        if request.operation == DiskOperation::Optimize {
+            warnings.push("Windows selects defragmentation, TRIM, or another supported maintenance action for this drive. Some media require no action; speed improvements are not guaranteed.".into());
+        }
+        if request.operation == DiskOperation::CheckFilesystem {
+            warnings.push("The online scan can record detected errors in NTFS metadata. SysCtrl will not repair, schedule a reboot, or run an offline check automatically.".into());
+        }
         if partition.is_some_and(|p| p.is_boot) {
-            warnings.push("This is the running Windows volume. Windows' current supported NTFS bounds are enforced; unmovable files may limit shrinking.".into());
+            warnings.push("This is the running Windows volume. Keep Windows and SysCtrl running until the operation completes.".into());
         }
         if request.operation == DiskOperation::Resize {
             let p = partition.unwrap();
@@ -428,12 +482,16 @@ fn validate_filesystem_label(r: &DiskRequest) -> Result<(), DiskError> {
         .filesystem
         .as_deref()
         .ok_or_else(|| invalid("Choose NTFS or exFAT."))?;
+    validate_label(filesystem, r.label.as_deref())
+}
+fn validate_label(filesystem: &str, label: Option<&str>) -> Result<(), DiskError> {
+    let invalid = |message: &str| DiskError::new("invalid_operation", message);
     let limit = match filesystem {
         "NTFS" => 32,
         "exFAT" => 15,
-        _ => return Err(invalid("Only NTFS and exFAT formatting are supported.")),
+        _ => return Err(invalid("Only NTFS and exFAT labels are supported.")),
     };
-    if r.label.as_ref().is_some_and(|label| {
+    if label.is_some_and(|label| {
         label.encode_utf16().count() > limit
             || label
                 .chars()
@@ -543,10 +601,56 @@ fn validate_request<'a>(
     if r.offset_bytes.is_some() {
         return Err(invalid("Moving partitions is not supported."));
     }
-    if r.operation != DiskOperation::Resize && (p.is_boot || p.is_system || p.is_active) {
+    if !matches!(
+        r.operation,
+        DiskOperation::Resize
+            | DiskOperation::Optimize
+            | DiskOperation::CheckFilesystem
+            | DiskOperation::Rename
+    ) && (p.is_boot || p.is_system || p.is_active)
+    {
         return Err(DiskError::new("protected_partition", "Windows, boot, and active partitions are protected from formatting, deletion, and drive-letter changes."));
     }
     match r.operation {
+        DiskOperation::Rename => {
+            if r.size_bytes.is_some()
+                || r.drive_letter.is_some()
+                || r.filesystem.is_some()
+                || r.label.is_none()
+            {
+                return Err(invalid(
+                    "Rename accepts only the new volume label, which may be empty.",
+                ));
+            }
+            if (p.is_system || p.is_active) && !p.is_boot {
+                return Err(invalid("Boot-reserved partitions cannot be renamed."));
+            }
+            if p.volume_id.as_deref().is_none_or(str::is_empty) {
+                return Err(invalid("A stable volume identity is required."));
+            }
+            validate_label(p.filesystem.as_deref().unwrap_or(""), r.label.as_deref())?;
+        }
+        DiskOperation::Optimize | DiskOperation::CheckFilesystem => {
+            if r.size_bytes.is_some()
+                || r.drive_letter.is_some()
+                || r.filesystem.is_some()
+                || r.label.is_some()
+            {
+                return Err(invalid(
+                    "Drive maintenance accepts no layout or formatting options.",
+                ));
+            }
+            if (p.is_system || p.is_active) && !p.is_boot {
+                return Err(invalid(
+                    "Boot-reserved and active non-Windows partitions cannot be maintained.",
+                ));
+            }
+            if p.filesystem.as_deref() != Some("NTFS")
+                || p.volume_id.as_deref().is_none_or(str::is_empty)
+            {
+                return Err(invalid("Drive maintenance requires a supported NTFS volume with a stable volume identity."));
+            }
+        }
         DiskOperation::Resize => {
             if r.drive_letter.is_some() || r.filesystem.is_some() || r.label.is_some() {
                 return Err(invalid("Resize accepts only the final partition size."));
@@ -601,6 +705,96 @@ fn validate_request<'a>(
         DiskOperation::Create => unreachable!(),
     }
     Ok((d, Some(p)))
+}
+
+fn assess_resize(
+    inventory: &DiskInventory,
+    request: &DiskRequest,
+) -> Result<DiskResizeAssessment, DiskError> {
+    let disks: Vec<_> = inventory
+        .disks
+        .iter()
+        .filter(|d| d.id == request.disk_id)
+        .collect();
+    if !inventory.supported || disks.len() != 1 {
+        return Err(DiskError::new(
+            "missing_disk",
+            "Refresh storage; the selected disk is unavailable or ambiguous.",
+        ));
+    }
+    let disk = disks[0];
+    let partitions: Vec<_> = disk
+        .partitions
+        .iter()
+        .filter(|p| Some(&p.id) == request.partition_id.as_ref())
+        .collect();
+    if partitions.len() != 1 {
+        return Err(DiskError::new(
+            "missing_partition",
+            "Refresh storage; the selected partition is unavailable or ambiguous.",
+        ));
+    }
+    let p = partitions[0];
+    let bounds = p
+        .min_size_bytes
+        .zip(p.max_size_bytes)
+        .filter(|(min, max)| *min <= p.size_bytes && p.size_bytes <= *max)
+        .and_then(|(min, max)| {
+            let min = min
+                .div_ceil(ALIGNMENT)
+                .max(MIN_PARTITION / ALIGNMENT)
+                .checked_mul(ALIGNMENT)?;
+            let next_offset = disk
+                .partitions
+                .iter()
+                .filter(|part| part.offset_bytes > p.offset_bytes)
+                .map(|part| part.offset_bytes)
+                .min()
+                .unwrap_or(disk.size_bytes.saturating_sub(ALIGNMENT));
+            let max = max.min(next_offset.saturating_sub(p.offset_bytes)) / ALIGNMENT * ALIGNMENT;
+            (min <= max).then_some((min, max))
+        });
+    let blocked_reason = disk_reason(disk).or_else(|| partition_reason(p))
+        .or_else(|| (!inventory.elevated).then(|| "Administrator access is required to check resize limits.".into()))
+        .or_else(|| (p.is_system && !p.is_boot).then(|| "System-reserved partitions cannot be resized.".into()))
+        .or_else(|| (p.filesystem.as_deref() != Some("NTFS")).then(|| "Only supported NTFS partitions can be resized.".into()))
+        .or_else(|| bounds.is_none().then(|| "Windows did not report a usable resize range. No expansion or shrink size can be recommended.".into()));
+    // Never recommend a size that bypasses the same checks used when applying.
+    let bounds = bounds.filter(|_| blocked_reason.is_none());
+    let expandable_bytes = bounds.map_or(0, |(_, max)| max.saturating_sub(p.size_bytes));
+    let end = p.offset_bytes.saturating_add(p.size_bytes);
+    let aligned_end = end.div_ceil(ALIGNMENT).saturating_mul(ALIGNMENT);
+    let gaps = unallocated_ranges(disk);
+    let non_adjacent_free_bytes = gaps
+        .iter()
+        .filter(|gap| gap.offset_bytes != aligned_end)
+        .fold(0u64, |total, gap| total.saturating_add(gap.size_bytes));
+    let next = disk
+        .partitions
+        .iter()
+        .filter(|part| part.offset_bytes >= end && part.id != p.id)
+        .min_by_key(|part| part.offset_bytes);
+    let explanation = if expandable_bytes > 0 {
+        "Windows reports room to expand into adjacent space on the right. Use the maximum size below, then review the change. The disk is rechecked before applying.".into()
+    } else if non_adjacent_free_bytes > 0 {
+        let blocker = next
+            .map(|part| format!(" Partition {} lies to the right.", part.number))
+            .unwrap_or_default();
+        format!("Free space exists elsewhere on this disk, but Windows cannot add it directly to this partition.{blocker} Moving partitions requires a separate offline engine, which is not available yet. Do not delete a recovery or boot partition to make room.")
+    } else {
+        "No usable adjacent expansion space is reported. Free space inside another volume is not unallocated space. Shrinking it does not automatically make that space usable here. Unmovable files can also limit shrinking.".into()
+    };
+    Ok(DiskResizeAssessment {
+        disk_id: disk.id.clone(),
+        partition_id: p.id.clone(),
+        current_size_bytes: p.size_bytes,
+        min_size_bytes: bounds.map(|(min, _)| min),
+        max_size_bytes: bounds.map(|(_, max)| max),
+        expandable_bytes,
+        non_adjacent_free_bytes,
+        explanation,
+        blocked_reason,
+    })
 }
 
 fn inventory(request: Option<&DiskRequest>) -> Result<DiskInventory, DiskError> {
@@ -903,6 +1097,122 @@ mod tests {
         assert!(validate_request(&inv, &r).is_err());
         inv.disks[0].partitions[0].filesystem = Some("NTFS".into());
         inv.disks[0].partitions[0].min_size_bytes = None;
+        assert!(validate_request(&inv, &r).is_err());
+    }
+    #[test]
+    fn resize_assessment_uses_current_aligned_bounds_and_never_plans_a_write() {
+        let mut inv = inventory_fixture();
+        let r = request(&inv, DiskOperation::Resize);
+        let assessment = assess_resize(&inv, &r).unwrap();
+        assert_eq!(assessment.expandable_bytes, 388 * ALIGNMENT);
+        assert_eq!(assessment.min_size_bytes, Some(200 * ALIGNMENT));
+        assert_eq!(assessment.non_adjacent_free_bytes, 0);
+        assert!(assessment.blocked_reason.is_none());
+        inv.disks[0].partitions[0].max_size_bytes = Some(u64::MAX);
+        let assessment = assess_resize(&inv, &r).unwrap();
+        assert_eq!(assessment.max_size_bytes, Some(1022 * ALIGNMENT));
+        inv.disks[0].partitions[0].min_size_bytes = None;
+        let assessment = assess_resize(&inv, &r).unwrap();
+        assert!(assessment.blocked_reason.is_some());
+        assert_eq!(assessment.expandable_bytes, 0);
+        assert_eq!(assessment.max_size_bytes, None);
+    }
+    #[test]
+    fn recovery_blocker_and_left_side_space_do_not_offer_unsafe_expansion() {
+        let mut inv = inventory_fixture();
+        let r = request(&inv, DiskOperation::Resize);
+        let mut recovery = inv.disks[0].partitions[0].clone();
+        recovery.id = "recovery".into();
+        recovery.number = 2;
+        recovery.offset_bytes = 513 * ALIGNMENT;
+        recovery.size_bytes = 100 * ALIGNMENT;
+        recovery.is_data = false;
+        recovery.is_hidden = true;
+        inv.disks[0].partitions.push(recovery);
+        // Even an inconsistent provider upper bound must not cross a partition.
+        let assessment = assess_resize(&inv, &r).unwrap();
+        assert_eq!(assessment.expandable_bytes, 0);
+        assert_eq!(assessment.non_adjacent_free_bytes, 410 * ALIGNMENT);
+        assert!(assessment.explanation.contains("Partition 2"));
+        assert!(assessment.explanation.contains("Do not delete"));
+        inv.disks[0].partitions.pop();
+        inv.disks[0].partitions[0].offset_bytes = 100 * ALIGNMENT;
+        inv.disks[0].partitions[0].max_size_bytes = Some(512 * ALIGNMENT);
+        assert!(assess_resize(&inv, &r).unwrap().non_adjacent_free_bytes >= 99 * ALIGNMENT);
+    }
+    #[test]
+    fn inspection_respects_encryption_permissions_identity_and_unhealthy_layouts() {
+        for case in 0..5 {
+            let mut inv = inventory_fixture();
+            let r = request(&inv, DiskOperation::Resize);
+            match case {
+                0 => inv.elevated = false,
+                1 => inv.disks[0].partitions[0].encryption_status = "unknown".into(),
+                2 => inv.disks[0].partitions[0].is_data = false,
+                3 => inv.disks[0].is_offline = true,
+                _ => inv.disks[0].partitions[0].offset_bytes = u64::MAX,
+            }
+            let assessment = assess_resize(&inv, &r).unwrap();
+            assert!(assessment.blocked_reason.is_some());
+            assert_eq!(assessment.expandable_bytes, 0);
+        }
+        let mut inv = inventory_fixture();
+        let r = request(&inv, DiskOperation::Resize);
+        inv.disks.push(inv.disks[0].clone());
+        assert!(assess_resize(&inv, &r).is_err());
+    }
+    #[test]
+    fn maintenance_allows_running_windows_but_never_reserved_or_additional_options() {
+        for operation in [DiskOperation::Optimize, DiskOperation::CheckFilesystem] {
+            let mut inv = inventory_fixture();
+            let p = &mut inv.disks[0].partitions[0];
+            p.is_boot = true;
+            p.is_system = true;
+            p.is_active = true;
+            let mut r = request(&inv, operation);
+            assert!(validate_request(&inv, &r).is_ok());
+            r.size_bytes = Some(400 * ALIGNMENT);
+            assert!(validate_request(&inv, &r).is_err());
+            r.size_bytes = None;
+            inv.disks[0].partitions[0].is_boot = false;
+            assert!(validate_request(&inv, &r).is_err());
+            let p = &mut inv.disks[0].partitions[0];
+            p.is_boot = true;
+            p.filesystem = Some("exFAT".into());
+            assert!(validate_request(&inv, &r).is_err());
+            let p = &mut inv.disks[0].partitions[0];
+            p.filesystem = Some("NTFS".into());
+            p.volume_id = None;
+            assert!(validate_request(&inv, &r).is_err());
+        }
+    }
+    #[test]
+    fn rename_preserves_layout_and_rejects_reserved_volumes_and_invalid_labels() {
+        let mut inv = inventory_fixture();
+        let mut r = request(&inv, DiskOperation::Rename);
+        r.label = Some("Work files".into());
+        assert!(validate_request(&inv, &r).is_ok());
+        r.label = Some(String::new());
+        assert!(validate_request(&inv, &r).is_ok());
+        for label in [
+            "x".repeat(33),
+            "😀".repeat(17),
+            "bad\nlabel".into(),
+            "bad/label".into(),
+        ] {
+            r.label = Some(label);
+            assert!(validate_request(&inv, &r).is_err());
+        }
+        r.label = Some("Work".into());
+        r.filesystem = Some("NTFS".into());
+        assert!(validate_request(&inv, &r).is_err());
+        r.filesystem = None;
+        inv.disks[0].partitions[0].is_system = true;
+        assert!(validate_request(&inv, &r).is_err());
+        inv.disks[0].partitions[0].is_boot = true;
+        assert!(validate_request(&inv, &r).is_ok());
+        inv.disks[0].partitions[0].filesystem = Some("exFAT".into());
+        r.label = Some("x".repeat(16));
         assert!(validate_request(&inv, &r).is_err());
     }
     #[test]

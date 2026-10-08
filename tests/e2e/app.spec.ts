@@ -87,10 +87,11 @@ interface NativeUiMock {
   calls: { name: string; args: Record<string, unknown> }[];
   holdDisk: boolean; holdTuning: boolean; diskError: string | null; tuningError: string | null;
   finishDisk?: () => void; finishTuning?: () => void;
+  finishResize?: () => void;
 }
 type MockWindow = Window & typeof globalThis & { __SYSCTRL_UI_TEST__: NativeUiMock };
 
-async function mockNative(page: Page, options: { holdDisk?: boolean; holdTuning?: boolean; amd?: boolean } = {}) {
+async function mockNative(page: Page, options: { holdDisk?: boolean; holdTuning?: boolean; amd?: boolean; holdResize?: boolean; blockedExpansion?: boolean } = {}) {
   await page.addInitScript(({ inventory, tuningDevice, snapshot, specs, settings, options }) => {
     const state: NativeUiMock = { calls: [], holdDisk: !!options.holdDisk, holdTuning: !!options.holdTuning, diskError: null, tuningError: null };
     const target = window as MockWindow & { isTauri: boolean; __TAURI_INTERNALS__: unknown; __TAURI_EVENT_PLUGIN_INTERNALS__: unknown };
@@ -119,6 +120,13 @@ async function mockNative(page: Page, options: { holdDisk?: boolean; holdTuning?
           case 'get_capabilities': return { platform: 'windows', experimental: false, administrator: true, administrator_required: true, fan_control: false, gpu_sensors: true, updates_configured: false, metrics_status: 'disabled', settings_warning: null, tray_available: false, storage_analyzer: true, overclocking: true, undervolting: false, partition_writes: true };
           case 'get_storage_scan': return null;
           case 'get_disk_inventory': return clone(inventory);
+          case 'inspect_disk_resize': return new Promise(resolve => {
+            state.finishResize = () => resolve({ disk_id: 'ui-test-disk', partition_id: 'ui-test-partition', current_size_bytes: 600 * 1048576,
+              min_size_bytes: 200 * 1048576, max_size_bytes: (options.blockedExpansion ? 600 : 1022) * 1048576,
+              expandable_bytes: options.blockedExpansion ? 0 : 422 * 1048576, non_adjacent_free_bytes: options.blockedExpansion ? 100 * 1048576 : 0,
+              blocked_reason: null, explanation: options.blockedExpansion ? 'Partition 2 blocks expansion. Moving partitions requires a separate offline engine, which is not available yet.' : 'Windows reports room to expand into adjacent space on the right.' });
+            if (!options.holdResize) state.finishResize();
+          });
           case 'preview_disk_operation': return { plan_id: ++nextPlan, expires_at_ms: Date.now() + 120000, request: clone(args.request), summary: `UI test review: ${args.request.operation} UI test data on Disk 3.`, warnings: ['Keep a verified backup. This test does not touch a disk.'], confirmation_text: 'CONFIRM DISK 3' };
           case 'apply_disk_operation': return new Promise((resolve, reject) => {
             state.finishDisk = () => state.diskError ? reject({ code: 'disk_changed', message: state.diskError }) : resolve({ message: 'UI test disk change completed.', inventory: clone(inventory) });
@@ -254,4 +262,72 @@ test('AMD voltage requires driver step, risk acknowledgment, and component terms
   await dialog.getByLabel('I accept the AMD tuning component terms below.',{exact:false}).check(); await apply.click();
   await expect(dialog).toHaveCount(0); await expect(input).toHaveValue('900');
   expect(await writeCalls(page,'apply_gpu_tuning')).toEqual([{name:'apply_gpu_tuning',args:{request:{device_id:'AMD-504349',acknowledge_risk:true,acknowledge_amd_terms:true,action:{kind:'voltage_target',millivolts:900}}}}]);
+});
+
+
+test('guided expansion checks real limits and fills the form without applying', async ({ page }) => {
+  await mockNative(page); await diskTools(page);
+  await page.getByRole('button', { name: 'Check resize limits', exact: true }).click();
+  await expect(page.getByText('Windows reports room to expand into adjacent space on the right.', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Use maximum size', exact: true }).click();
+  await expect(page.getByLabel('New partition size (MiB)', { exact: false })).toHaveValue('1022');
+  expect(await writeCalls(page, 'apply_disk_operation')).toHaveLength(0);
+  expect(await writeCalls(page, 'preview_disk_operation')).toHaveLength(0);
+  await page.getByRole('button', { name: 'Review change', exact: true }).click();
+  expect((await writeCalls(page, 'preview_disk_operation'))[0].args.request).toMatchObject({ operation: 'resize', size_bytes: 1022 * MiB });
+  await page.getByRole('button', { name: 'Refresh disks', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Use maximum size', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Review your change' })).toHaveCount(0);
+  const result = await new AxeBuilder({ page }).analyze();
+  expect(result.violations.filter(v => ['serious','critical'].includes(v.impact || ''))).toEqual([]);
+});
+
+test('blocked expansion explains relocation and stale checks cannot refill a refreshed form', async ({ page }) => {
+  await mockNative(page, { blockedExpansion: true }); await diskTools(page);
+  await page.getByRole('button', { name: 'Check resize limits', exact: true }).click();
+  await expect(page.getByText('Partition 2 blocks expansion.', { exact: false })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use maximum size', exact: true })).toHaveCount(0);
+  expect(await writeCalls(page, 'apply_disk_operation')).toHaveLength(0);
+});
+
+test('an inspection completed after refreshing is discarded', async ({ page }) => {
+  await mockNative(page, { holdResize: true }); await diskTools(page);
+  await page.getByRole('button', { name: 'Check resize limits', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Checking sizes...', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Refresh disks', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Check resize limits', exact: true })).toBeEnabled();
+  await page.evaluate(() => (window as MockWindow).__SYSCTRL_UI_TEST__.finishResize!());
+  await expect(page.getByRole('button', { name: 'Use maximum size', exact: true })).toHaveCount(0);
+  expect(await writeCalls(page, 'apply_disk_operation')).toHaveLength(0);
+});
+
+for (const operation of ['optimize', 'check_filesystem']) test(`${operation} reviews only the volume and still requires exact confirmation`, async ({ page }) => {
+  await mockNative(page); await diskTools(page);
+  await page.getByLabel('Disk operation', { exact: true }).selectOption(operation);
+  await expect(page.getByLabel('New partition size (MiB)', { exact: false })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Review change', exact: true }).click();
+  expect((await writeCalls(page, 'preview_disk_operation'))[0].args.request).toEqual({ disk_id: 'ui-test-disk', partition_id: 'ui-test-partition', operation, size_bytes: null, offset_bytes: null, drive_letter: null, filesystem: null, label: null });
+  await expect(page.getByRole('button', { name: 'Apply disk change', exact: true })).toBeDisabled();
+  expect(await writeCalls(page, 'apply_disk_operation')).toHaveLength(0);
+  await page.getByLabel('Disk change confirmation').fill('CONFIRM DISK 3');
+  await page.getByRole('button', { name: 'Apply disk change', exact: true }).click();
+  await expect(page.getByText('UI test disk change completed.', { exact: true })).toBeVisible();
+  expect(await writeCalls(page, 'apply_disk_operation')).toHaveLength(1);
+});
+
+
+test('volume rename does not request formatting and map segments select their targets', async ({ page }) => {
+  await mockNative(page); await diskTools(page);
+  await page.getByRole('group', { name: 'Disk 3 partition map', exact: true }).getByRole('button', { name: /Unallocated/ }).click();
+  await expect(page.getByLabel('Disk operation', { exact: true })).toHaveValue('create');
+  await page.getByRole('group', { name: 'Disk 3 partition map', exact: true }).getByRole('button', { name: /UI test data/ }).click();
+  await expect(page.getByLabel('Disk operation', { exact: true })).toHaveValue('resize');
+  await page.getByLabel('Disk operation', { exact: true }).selectOption('rename');
+  await page.getByLabel('New volume label', { exact: true }).fill('My files');
+  await expect(page.getByLabel('Filesystem', { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Review change', exact: true }).click();
+  expect((await writeCalls(page, 'preview_disk_operation'))[0].args.request).toEqual({ disk_id: 'ui-test-disk', partition_id: 'ui-test-partition', operation: 'rename', size_bytes: null, offset_bytes: null, drive_letter: null, filesystem: null, label: 'My files' });
+  expect(await writeCalls(page, 'apply_disk_operation')).toHaveLength(0);
+  const result = await new AxeBuilder({ page }).analyze();
+  expect(result.violations.filter(v => ['serious','critical'].includes(v.impact || ''))).toEqual([]);
 });

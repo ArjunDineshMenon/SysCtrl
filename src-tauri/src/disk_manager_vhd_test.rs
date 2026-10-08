@@ -271,6 +271,44 @@ fn disposable_vhd_exercises_real_storage_operations() {
     let marker = PathBuf::from(format!("{letter}:\\sysctrl-vhd-test.txt"));
     fs::write(&marker, b"SysCtrl integration data").unwrap();
 
+    let assessment = manager
+        .inspect_resize(disk.id.clone(), partition.id.clone())
+        .unwrap();
+    assert!(assessment.blocked_reason.is_none());
+    assert!(assessment.max_size_bytes.unwrap() >= partition.size_bytes);
+    let scan = fixture.apply(
+        &manager,
+        request(&disk, Some(partition), DiskOperation::CheckFilesystem),
+    );
+    assert!(scan.message.contains("No repair or reboot was requested"));
+    assert_eq!(fs::read(&marker).unwrap(), b"SysCtrl integration data");
+    eprintln!("VHD resize assessment + online NTFS scan preserved the marker file.");
+
+    let mut rename = request(&disk, Some(partition), DiskOperation::Rename);
+    rename.label = Some("SysCtrlRenamed".into());
+    let result = fixture.apply(&manager, rename);
+    let renamed = result
+        .inventory
+        .disks
+        .iter()
+        .find(|d| d.id == disk.id)
+        .unwrap()
+        .partitions
+        .iter()
+        .find(|p| p.id == partition.id)
+        .unwrap();
+    assert_eq!(renamed.label.as_deref(), Some("SysCtrlRenamed"));
+    assert_eq!(fs::read(&marker).unwrap(), b"SysCtrl integration data");
+    eprintln!("VHD non-formatting rename preserved the marker file.");
+
+    let optimized = fixture.apply(
+        &manager,
+        request(&disk, Some(partition), DiskOperation::Optimize),
+    );
+    assert!(optimized.message.contains("optimization request"));
+    assert_eq!(fs::read(&marker).unwrap(), b"SysCtrl integration data");
+    eprintln!("VHD Windows media-aware optimization request preserved the marker file.");
+
     // A real open file must block destructive volume operations without erasing its contents.
     let open_file = OpenOptions::new()
         .read(true)

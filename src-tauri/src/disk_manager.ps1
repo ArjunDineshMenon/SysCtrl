@@ -121,14 +121,52 @@ try {
         if ($parts.Count -ne 1) { throw 'The partition identity is missing or ambiguous.' }
         $p = $parts[0]
         if (-not $p.is_data -or $p.is_hidden -or $p.is_read_only -or $p.is_offline -or $p.encryption_status -ne 'unencrypted' -or $p.health_status -ne 'Healthy') { throw 'Only healthy unencrypted basic data partitions can be changed.' }
-        if ($r.operation -ne 'resize' -and ($p.is_boot -or $p.is_system -or $p.is_active)) { throw 'Windows and boot partitions are protected from this operation.' }
+        if ($r.operation -notin @('resize','optimize','check_filesystem','rename') -and ($p.is_boot -or $p.is_system -or $p.is_active)) { throw 'Windows and boot partitions are protected from this operation.' }
         if ($r.operation -eq 'resize' -and $p.is_system -and -not $p.is_boot) { throw 'System-reserved partitions cannot be resized.' }
+        if ($r.operation -in @('optimize','check_filesystem')) {
+            if ($null -ne $r.size_bytes -or $null -ne $r.offset_bytes -or $null -ne $r.drive_letter -or $null -ne $r.filesystem -or $null -ne $r.label) { throw 'Maintenance accepts no layout or formatting options.' }
+            if (($p.is_system -or $p.is_active) -and -not $p.is_boot) { throw 'Boot-reserved partitions are protected.' }
+            if ($p.filesystem -ne 'NTFS' -or -not $p.volume_id) { throw 'Maintenance requires an eligible NTFS volume.' }
+        }
+    }
+    if ($r.operation -eq 'rename') {
+        if ($null -ne $r.size_bytes -or $null -ne $r.offset_bytes -or $null -ne $r.drive_letter -or $null -ne $r.filesystem -or $null -eq $r.label) { throw 'Rename accepts only the new label.' }
+        if (($p.is_system -or $p.is_active) -and -not $p.is_boot) { throw 'Boot-reserved partitions are protected.' }
+        if ($p.filesystem -notin @('NTFS','exFAT') -or -not $p.volume_id) { throw 'Rename requires a supported volume.' }
+        $limit = 32; if ($p.filesystem -eq 'exFAT') { $limit = 15 }
+        if ([string]$r.label -match '[\\/:*?"<>|\x00-\x1F\x7F-\x9F]' -or ([string]$r.label).Length -gt $limit) { throw 'Invalid filesystem label.' }
     }
     if ($r.drive_letter -and $r.drive_letter -cnotmatch '^[D-Z]$') { throw 'Choose a drive letter from D to Z.' }
     if ($r.drive_letter -and @([IO.Directory]::GetLogicalDrives() | Where-Object { $_.Substring(0,1) -eq $r.drive_letter }).Count -gt 0) { throw 'The drive letter is already in use.' }
     $nativePartition = $null
     if ($p) { $nativePartition = $script:NativePartitions[($d.id + '|' + $p.id)] }
+    $completionMessage = 'The Windows storage operation completed. Refresh storage to inspect the result.'
+    if ($r.operation -in @('optimize','check_filesystem','rename')) {
+        $volumes = @($nativePartition | Storage\Get-Volume)
+        if ($volumes.Count -ne 1 -or [string]$volumes[0].Path -cne $p.volume_id -or $volumes[0].FileSystem -ne $p.filesystem) { throw 'The volume identity changed. Refresh and review again.' }
+        $nativeVolume = $volumes[0]
+    }
     switch ($r.operation) {
+        'rename' {
+            Storage\Set-Volume -InputObject $nativeVolume -NewFileSystemLabel ([string]$r.label) -Confirm:$false | Out-Null
+            $readback = @($nativePartition | Storage\Get-Volume)
+            if ($readback.Count -ne 1 -or [string]$readback[0].Path -cne $p.volume_id -or [string]$readback[0].FileSystemLabel -cne [string]$r.label) { throw 'Windows did not confirm the new volume label. Refresh and inspect the result before retrying.' }
+            $completionMessage = 'The volume label was changed without formatting and confirmed by Windows.'
+        }
+        'optimize' {
+            # With no strategy flags, Windows chooses maintenance for the media.
+            # Do not force defragmentation on SSDs or request normal/high priority.
+            Storage\Optimize-Volume -InputObject $nativeVolume -Confirm:$false -WarningAction Stop | Out-Null
+            $completionMessage = 'Windows finished the optimization request. Depending on the drive, it may have performed maintenance or determined no action was needed.'
+        }
+        'check_filesystem' {
+            # Scan only: never schedule repair, take the volume offline, or reboot.
+            $scanResult = @(Storage\Repair-Volume -InputObject $nativeVolume -Scan -Confirm:$false -WarningAction Stop)
+            $scanText = [string]($scanResult -join ', ')
+            if ($scanText.Length -gt 512) { $scanText = $scanText.Substring(0,512) }
+            if ([string]::IsNullOrWhiteSpace($scanText)) { $scanText = 'Windows returned no diagnostic summary; a clean filesystem has not been confirmed.' }
+            $completionMessage = 'NTFS scan completed. Windows result: ' + $scanText + ' No repair or reboot was requested.'
+        }
         'resize' {
             if ($p.filesystem -ne 'NTFS' -or $null -eq $p.min_size_bytes -or $null -eq $p.max_size_bytes -or [uint64]$r.size_bytes -lt $p.min_size_bytes -or [uint64]$r.size_bytes -gt $p.max_size_bytes -or [uint64]$r.size_bytes -lt 33554432 -or [uint64]$r.size_bytes % 1048576 -ne 0) { throw 'The requested NTFS size is outside the current supported bounds.' }
             Storage\Resize-Partition -InputObject $nativePartition -Size ([uint64]$r.size_bytes) -Confirm:$false | Out-Null
@@ -154,7 +192,7 @@ try {
         'delete' { Assert-NotInUse $p.volume_id; Storage\Remove-Partition -InputObject $nativePartition -Confirm:$false | Out-Null }
         default { throw 'Unsupported operation.' }
     }
-    @{ok=$true; message='The Windows storage operation completed. Refresh storage to inspect the result.'} | ConvertTo-Json -Compress
+    @{ok=$true; message=$completionMessage} | ConvertTo-Json -Compress
 } catch {
     $message = $_.Exception.Message
     if ($createdPartition) { $message = 'A new partition was created, but formatting did not complete. Do not repeat creation; refresh the layout and inspect the new partition. ' + $message }

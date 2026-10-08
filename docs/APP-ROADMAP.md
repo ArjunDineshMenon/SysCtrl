@@ -14,6 +14,16 @@ SysCtrl is a minimal PC companion with a free, account-free monitoring core and 
 
 Separate collector workers isolate slow drivers. Polling slows when hidden/minimized; battery probes run independently. Charts only render active sections and histories/logs/scan results stay bounded. Lightweight targets are median idle CPU below 1%, total process-tree memory below 200 MB, and usable startup below 3 seconds on a published reference machine. These are targets until measured, not current marketing claims.
 
+## Version 0.6.0 beta - Windows storage foundation
+
+- On-demand NTFS resize assessment with aligned current Windows limits, adjacent-space checks, and explanations for intervening partitions and left/distant gaps.
+- Selectable disk-map partitions and unallocated ranges; free space inside volumes shown separately.
+- Rename NTFS/exFAT volumes without formatting, with native label readback.
+- Media-aware Windows optimization and scan-only online NTFS checking. Neither changes partition geometry; scanning never schedules repair or a reboot.
+- Existing identity guards, exact typed confirmation, expiry, revalidation and mutation locks apply to all new operations.
+
+Nonadjacent moves, merging volumes and bootable OS migration remain unimplemented. The offline design and acceptance cases are in [DISK-MANAGEMENT.md](DISK-MANAGEMENT.md).
+
 ## Stable monitoring release
 
 Complete [RELEASE-GATES.md](RELEASE-GATES.md): Windows/Linux/macOS physical hardware and clean install matrices, sleep/hotplug/error cases, accessibility, notification delivery, 24-hour soak, and published resource measurements. Sign Windows installers; sign/notarize macOS bundles. Configure and test signed updates. Add native Intel/AMD Windows and macOS hardware providers with a documented compatibility table.
@@ -26,7 +36,7 @@ Overclocking, undervolting, and fan profiles require separate vendor/platform ad
 
 ## Storage Pro
 
-The Windows beta has stable disk identities, one expiring operation preview, and supported create/delete/format/drive-letter and NTFS shrink/extend operations. Next are non-destructive relabeling, move/split/merge/align/clone, and carefully scoped conversions. Encrypted/dynamic disks, recovery, bootable rescue support, and broader boot-disk operations need separate implementations and release gates. File-system support varies across platforms; do not promise every MiniTool operation immediately.
+The Windows beta has stable disk identities, one expiring operation preview, and supported create/delete/format/drive-letter and NTFS shrink/extend operations. Next are move/split/merge/align/clone, and carefully scoped conversions. Encrypted/dynamic disks, recovery, bootable rescue support, and broader boot-disk operations need separate implementations and release gates. File-system support varies across platforms; do not promise every MiniTool operation immediately.
 
 Use exclusive access, backups, explicit target confirmation, and interruption/power-loss testing. A plan cannot promise general rollback after destructive filesystem changes. Test implementations against disposable disk images/virtual machines before touching user disks.
 
