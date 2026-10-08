@@ -10,7 +10,8 @@ Verified in this workspace on 8 October 2026:
 | Website browser workflows | 4 passed, nine routes, accessibility, mobile, OS chooser, and donation reveal |
 | Release metadata tests | 4 passed |
 | Website assets and download worker | 3 passed, including upload authorization, immutable allowlist, SHA-256 storage validation, and ranges |
-| Windows native unit tests | 39 passed; elevated VHD integration is run separately in CI |
+| Native unit tests on platform CI | 39 Windows, 41 Linux, 39 macOS passed |
+| Elevated Windows VHD integration | Passed in 2m31s on the platform runner; real create/resize/format/delete/letter operations, file preservation, open-file protection, stale plans, and unchanged host layouts |
 | Windows formatting and strict Clippy | Passed |
 | Native Windows WebView | Passed real per-core telemetry, process protection, settings restoration, redacted diagnostics, loopback metrics and port conflicts, disk inventory, tuning discovery, write-rejection gates, donation toggle, and navigation |
 | Actual Windows donation screenshot | Decodes to the exact original payment-request bytes |

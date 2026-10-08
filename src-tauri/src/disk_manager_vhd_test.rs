@@ -46,7 +46,7 @@ if ($r.mode -eq 'create') {
 if ($r.mode -eq 'detach') {
     if ([IO.File]::Exists($path)) {
         $image = Storage\Get-DiskImage -ImagePath $path
-        if ($image.Attached) { Storage\Dismount-DiskImage -ImagePath $path -Confirm:$false }
+        if ($image.Attached) { Storage\Dismount-DiskImage -ImagePath $path -Confirm:$false | Out-Null }
         if ((Storage\Get-DiskImage -ImagePath $path).Attached) { throw 'The disposable VHD remains attached.' }
     }
     @{ detached=$true } | ConvertTo-Json -Compress
@@ -161,28 +161,26 @@ impl Fixture {
             .expect("apply disposable VHD change")
     }
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        // Detach before deletion. A failed detach leaves the exact owned path for manual recovery.
-        if let Err(error) = self.helper("detach") {
-            eprintln!(
-                "Disposable VHD cleanup could not detach {}: {error}",
-                self.image.display()
-            );
-            return;
-        }
+impl Fixture {
+    fn cleanup(&self) -> Result<(), String> {
+        // Detach before deleting only the exact files this fixture created.
+        self.helper("detach")?;
         for file in [&self.image, &self.directory.join("create-diskpart.txt")] {
             if file.is_file() {
-                if let Err(error) = fs::remove_file(file) {
-                    eprintln!("Could not remove {}: {error}", file.display());
-                }
+                fs::remove_file(file).map_err(|e| e.to_string())?;
             }
         }
-        if let Err(error) = fs::remove_dir(&self.directory) {
-            eprintln!(
-                "Could not remove test directory {}: {error}",
-                self.directory.display()
-            );
+        fs::remove_dir(&self.directory).map_err(|e| e.to_string())
+    }
+}
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        // Keep cleanup best-effort during an earlier panic. The successful test
+        // explicitly asserts cleanup, so a cleanup failure cannot pass silently.
+        if self.directory.exists() {
+            if let Err(error) = self.cleanup() {
+                eprintln!("Disposable VHD cleanup failed: {error}");
+            }
         }
     }
 }
@@ -360,4 +358,12 @@ fn disposable_vhd_exercises_real_storage_operations() {
         "Physical disk layouts must stay unchanged"
     );
     eprintln!("Real VHD create/format, in-use protection, stale-layout protection, grow/shrink, letter change, format and delete passed; physical disk layouts unchanged.");
+    fixture
+        .cleanup()
+        .expect("detach and remove the disposable VHD fixture");
+    assert!(
+        !fixture.directory.exists(),
+        "The fixture must leave no files behind"
+    );
+    eprintln!("Disposable VHD detached and its owned files removed.");
 }

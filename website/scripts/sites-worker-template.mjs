@@ -83,7 +83,7 @@ export function createHandler(assets, installers) {
     if (!asset && !path.endsWith('/') && Object.hasOwn(assets, `${path}/`)) return new Response(null, { status: 308, headers: { ...security, location: `${path}/` } });
     if (!asset) return reply('Page not found.', 404);
     const bytes = Uint8Array.from(atob(asset.body), character => character.charCodeAt(0));
-    return new Response(request.method === 'HEAD' ? null : bytes, { headers: { ...security, 'content-type': asset.content_type, 'content-length': String(bytes.length), 'cache-control': asset.content_type.startsWith('text/html') ? 'no-cache' : path.startsWith('/_astro/') ? 'public, max-age=31536000, immutable' : 'public, max-age=3600' } });
+    return new Response(request.method === 'HEAD' ? null : bytes, { headers: { ...security, 'content-type': asset.content_type, 'content-length': String(bytes.length), 'cache-control': asset.content_type.startsWith('text/html') || path === '/releases.json' ? 'no-cache' : path.startsWith('/_astro/') ? 'public, max-age=31536000, immutable' : 'public, max-age=3600' } });
   };
 }
 
