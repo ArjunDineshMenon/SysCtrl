@@ -10,6 +10,7 @@ on:
       - '.github/workflows/website.yml'
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 concurrency:
@@ -37,8 +38,14 @@ jobs:
           SITE_BASE_PATH: /SysCtrl/
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
+        id: pages-artifact
         with:
           path: website/dist
+      - name: Wait for the uploaded website artifact to be discoverable
+        run: node website/scripts/wait-pages-artifact.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAGE_ARTIFACT_ID: ${{ steps.pages-artifact.outputs.artifact_id }}
       - name: Publish website
         id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e
