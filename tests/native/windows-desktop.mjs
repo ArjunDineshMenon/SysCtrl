@@ -86,15 +86,15 @@ try {
   await expect(page.getByRole('heading', { name: 'Disk management', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Refresh disks', exact: true })).toBeEnabled({ timeout: 60000 });
   if (disks.disks.length) await expect(page.getByLabel('Physical drive', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Tuning', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Graphics tuning', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Tuning Pro', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'SysCtrl Pro', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Refresh hardware', exact: true })).toBeEnabled();
   if (tuning.devices.length) await expect(page.getByRole('heading', { name: tuning.devices[0].name, exact: true }).first()).toBeVisible();
-  else await expect(page.getByText('No supported NVIDIA tuning device was detected.', { exact: false })).toBeVisible();
+  else await expect(page.getByText('No compatible tuning device was detected.', { exact: false })).toBeVisible();
   await page.getByRole('button', { name: 'Support SysCtrl', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'A small contribution goes a long way.', exact: true })).toBeVisible();
   if (product.donation_qr) {
-    const donate = page.getByRole('button', { name: 'Donate with UPI', exact: true });
+    const donate = page.getByRole('button', { name: 'Show donation QR', exact: true });
     await expect(page.locator('.donation-qr')).not.toBeVisible();
     await expect(donate).toHaveAttribute('aria-expanded', 'false'); await donate.click();
     await expect(page.locator('.donation-qr')).toBeVisible();

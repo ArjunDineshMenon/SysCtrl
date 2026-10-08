@@ -52,7 +52,8 @@ for (const artifact of installerRelease.downloads) {
 const hostedRelease = { ...release, notes_url: new URL('/changelog/', origin).toString(), downloads: release.downloads.map(artifact => ({ ...artifact, url: new URL(`/installers/${new URL(artifact.url).pathname.split('/').pop()}`, origin).toString() })) };
 assets['/releases.json'] = { content_type: 'application/json; charset=utf-8', body: Buffer.from(JSON.stringify(hostedRelease, null, 2) + '\n').toString('base64') };
 const source = readFileSync(join(website, 'scripts/sites-worker-template.mjs'), 'utf8').replace('/*__ASSETS__*/{}', JSON.stringify(assets)).replace('/*__INSTALLERS__*/{}', JSON.stringify(installers)).replace('/*__SEED_ENABLED__*/false', String(seeding));
+const workerSource = source.replace('/*__PRO_ACCOUNT__*/null', '(' + readFileSync(join(website, 'scripts/pro-account.mjs'), 'utf8').replace('export default ', '') + ')');
 mkdirSync(join(checkout, 'worker'), { recursive: true });
-writeFileSync(join(checkout, 'worker/index.js'), source);
+writeFileSync(join(checkout, 'worker/index.js'), workerSource);
 writeFileSync(join(checkout, 'installer-allowlist.json'), JSON.stringify(installers, null, 2) + '\n');
 console.log(`Prepared ${Object.keys(assets).length} static assets and ${Object.keys(installers).length} immutable installer entries for the private Sites checkout.`);

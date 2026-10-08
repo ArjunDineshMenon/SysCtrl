@@ -19,7 +19,7 @@ export async function command<T>(name: string, args?: Record<string, unknown>): 
     get_tuning_status: { platform: 'windows', available: false, message: 'Tuning checks the installed NVIDIA driver in the desktop app. This preview cannot change hardware.', driver_version: null, devices: [] },
     get_disk_inventory: { supported: true, elevated: false, disks: [], notice: 'Physical disk management is available in the Windows desktop app. This preview cannot read or change your disks.' },
     get_process_list: demoProcesses, get_alert_history: [], get_storage_scan: demoScan,
-    get_diagnostic_report: { app_version: '0.4.0', platform: 'demo', demo: true, summary: 'Synthetic preview. No hardware information collected.' },
+    get_diagnostic_report: { app_version: '0.5.0', platform: 'demo', demo: true, summary: 'Synthetic preview. No hardware information collected.' },
   };
   if (name === 'start_storage_scan') {
     demoScan = { scan_id: 1, root: 'Example Downloads · synthetic data', status: 'complete', started_at_ms: Date.now(), elapsed_ms: 850, scanned_files: 213, scanned_folders: 8, visited_entries: 221, total_bytes: 6_442_450_944, skipped_links: 2, skipped_other: 0, inaccessible_entries: 1, depth_limited: 0,

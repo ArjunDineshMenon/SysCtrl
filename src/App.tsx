@@ -14,9 +14,9 @@ const navigation = [
   { id: 'home', label: 'Home', icon: House, title: 'Your computer, at a glance.', subtitle: 'A little clarity for your everyday computing.' },
   { id: 'activity', label: 'Activity', icon: ActivityIcon, title: 'See what’s happening.', subtitle: 'Running apps, performance history, and useful alerts.' },
   { id: 'storage', label: 'Storage', icon: HardDrive, title: 'Make room for what matters.', subtitle: 'Understand your space and manage supported data partitions.' },
-  { id: 'tuning', label: 'Tuning', icon: SlidersHorizontal, title: 'Find your balance.', subtitle: 'Supported graphics controls, with the limits clearly in view.' },
-  { id: 'support', label: 'Support SysCtrl', icon: Heart, title: 'Help SysCtrl grow.', subtitle: 'Free monitoring, supported by people who find it useful.' },
+  { id: 'tuning', label: 'Tuning Pro', icon: SlidersHorizontal, title: 'Find your balance.', subtitle: 'Power, clocks, voltage, and profiles — where your hardware supports them.' },
   { id: 'settings', label: 'Settings', icon: SettingsIcon, title: 'Make yourself at home.', subtitle: 'Appearance, background monitoring, and updates.' },
+  { id: 'support', label: 'Support SysCtrl', icon: Heart, title: 'Help SysCtrl grow.', subtitle: 'Free monitoring, supported by people who find it useful.' },
 ] as const;
 type Page = typeof navigation[number]['id'];
 export type ActivityTab = 'apps' | 'history' | 'alerts';
@@ -27,6 +27,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: boolean 
 function Shell() {
   const [page, setPage] = useState<Page>('home'); const [activityTab, setActivityTab] = useState<ActivityTab>('apps');
   const [diskBusy, setDiskBusy] = useState(false);
+  const [tuningBusy, setTuningBusy] = useState(false);
   const [settings, setSettings] = useState<Settings>(defaultSettings);
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null); const [specs, setSpecs] = useState<Specs | null>(null); const [specError, setSpecError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null); const { snapshot, error, history } = useMonitor(); const nav = navigation.find(n => n.id === page)!;
@@ -50,9 +51,9 @@ function Shell() {
   const openHistory = () => { setActivityTab('history'); setPage('activity'); };
   return <div className="app-shell">
     <a href="#main-content" className="skip-link">Skip to content</a>
-    <aside className="sidebar"><a href="#home" className="brand" aria-label="SysCtrl home" aria-disabled={diskBusy} onClick={e => { e.preventDefault(); if (!diskBusy) setPage('home'); }}><span className="brand-mark"><ActivityIcon size={22} /></span><span>SysCtrl<small>A clearer view</small></span></a>
-      <span className="nav-label">YOUR COMPUTER</span><nav aria-label="Main navigation">{navigation.map(n => <button key={n.id} disabled={diskBusy && n.id !== 'storage'} aria-label={n.label} title={n.label} className={`nav-item ${page === n.id ? 'active' : ''}`} aria-current={page === n.id ? 'page' : undefined} onClick={() => setPage(n.id)}><n.icon size={18} /><span>{n.label}</span>{page === n.id && <span className="nav-indicator" />}</button>)}</nav>
-      <div className="sidebar-bottom"><div className="sidebar-version"><span className="tiny-dot" />On your device<span>v0.4.0</span></div></div>
+    <aside className="sidebar"><a href="#home" className="brand" aria-label="SysCtrl home" aria-disabled={diskBusy || tuningBusy} onClick={e => { e.preventDefault(); if (!diskBusy && !tuningBusy) setPage('home'); }}><span className="brand-mark"><ActivityIcon size={22} /></span><span>SysCtrl<small>A clearer view</small></span></a>
+      <span className="nav-label">YOUR COMPUTER</span><nav aria-label="Main navigation">{navigation.map(n => <button key={n.id} disabled={(diskBusy && n.id !== 'storage') || (tuningBusy && n.id !== 'tuning')} aria-label={n.label} title={n.label} className={`nav-item ${n.id === 'support' ? 'support-nav' : ''} ${page === n.id ? 'active' : ''}`} aria-current={page === n.id ? 'page' : undefined} onClick={() => setPage(n.id)}><n.icon size={18} /><span>{n.label}</span>{page === n.id && <span className="nav-indicator" />}</button>)}</nav>
+      <div className="sidebar-bottom"><div className="sidebar-version"><span className="tiny-dot" />On your device<span>v0.5.0</span></div></div>
     </aside>
     <div className="main-shell"><header className="topbar"><div><span className="muted">Your computer</span><ChevronRight size={13} /><strong>{nav.label}</strong></div><div className="topbar-right"><span className={`live-status ${!snapshot || error ? 'offline' : ''}`}><span className="tiny-dot" />{preview ? 'Demo preview' : snapshot && !error ? 'Live readings' : 'Waiting for readings'}</span><button className="icon-button" aria-label="Report an issue" onClick={() => { void command('open_support', { destination: 'support' }).catch(e => setMessage(errorMessage(e))); }}><CircleHelp size={19} /></button></div></header>
       <main id="main-content" tabIndex={-1} className="main-content"><div className="page-heading"><div><h1>{nav.title}</h1><p>{nav.subtitle}</p></div></div>
@@ -64,7 +65,7 @@ function Shell() {
           {page === 'home' && <Overview snapshot={snapshot} specs={specs} history={history} onHistory={openHistory} onStorage={() => setPage('storage')} specError={specError} onRetrySpecs={fetchSpecs} />}
           {page === 'activity' && <Activity tab={activityTab} onTab={setActivityTab} snapshot={snapshot} history={history} settings={settings} onSaved={setSettings} onMessage={setMessage} />}
           {page === 'storage' && <Storage snapshot={snapshot} history={history} onDiskBusy={setDiskBusy} />}
-          {page === 'tuning' && <Tuning snapshot={snapshot} capabilities={capabilities} />}
+          {page === 'tuning' && <Tuning snapshot={snapshot} capabilities={capabilities} onBusy={setTuningBusy} />}
           {page === 'support' && <Support onMessage={setMessage} />}
           {page === 'settings' && <SettingsPanel settings={settings} capabilities={capabilities} onSaved={setSettings} onMessage={setMessage} refreshCapabilities={refreshCapabilities} />}
         </Suspense>

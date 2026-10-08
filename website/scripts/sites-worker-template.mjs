@@ -1,6 +1,7 @@
 const ASSETS = /*__ASSETS__*/{};
 const INSTALLERS = /*__INSTALLERS__*/{};
 const SEED_ENABLED = /*__SEED_ENABLED__*/false;
+const PRO_ACCOUNT = /*__PRO_ACCOUNT__*/null;
 
 const security = {
   'x-content-type-options': 'nosniff',
@@ -35,6 +36,7 @@ export function createHandler(assets, installers) {
   return async function fetch(request, env) {
     let path;
     try { path = decodeURIComponent(new URL(request.url).pathname); } catch { return reply('Invalid path.', 400); }
+    if (path.startsWith('/api/pro/')) return PRO_ACCOUNT ? PRO_ACCOUNT(request, env) : reply('Account services are not configured.', 503, { 'cache-control': 'no-store' });
     const upload = path.startsWith('/__admin/installers/');
     const seed = SEED_ENABLED && path.startsWith('/__admin/seed/');
     const download = path.startsWith('/installers/');

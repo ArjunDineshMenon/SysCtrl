@@ -7,7 +7,7 @@ import { href, windowsToolsAvailable } from '../lib/site';
   <section class="page-title"><span class="eyebrow">WHAT’S NEW</span><h1>Good things,<br /><em>taking shape.</em></h1><p>Changes to the app, with release status kept clear.</p></section>
   <article class="prose">
     <span class="tag">{release.downloads.length ? release.channel + ' · ' + release.version : 'Development preview'}</span>
-    {windowsToolsAvailable && <><h2>More control on Windows</h2><ul>
+    {windowsToolsAvailable && <><h2>New in 0.5: Tuning Pro preview</h2><ul><li>Support SysCtrl now sits at the bottom of the app sidebar. Donation buttons reveal the verified payment QR.</li><li>Graphics controls add sliders and five local draft profiles per card. Loading a profile never writes to hardware.</li><li>Windows AMD tuning uses compatible ADLX drivers for voltage targets or offsets and maximum core frequency, with driver bounds, step checks, confirmation, component terms, and readback.</li><li>Linux adds compatible NVIDIA tuning discovery and privilege-checked writes. macOS clearly explains that tuning is unavailable.</li><li>A Pro page records planned US$0.50 / ₹49 one-time pricing and Google sign-in setup. Stripe checkout and paid activation remain unavailable.</li></ul><h2>Existing Windows tools</h2><ul>
       <li>The Windows app requests administrator access when opened. Automatic login startup is disabled because these tools need consent.</li>
       <li>NVIDIA tuning discovers supported power limits, graphics and memory clock offsets, and clock locks. Controls use the limits reported by your driver. Unsupported controls stay unavailable.</li>
       <li>Storage now includes physical disks, partition maps, NTFS shrink and extend, partition creation, data-volume formatting and deletion, and drive-letter changes.</li>
@@ -15,7 +15,7 @@ import { href, windowsToolsAvailable } from '../lib/site';
       <li>Donation buttons reveal the same verified QR in the app and website. Public downloads work without an account.</li>
     </ul></>}
     <h2>A simpler place for your computer</h2><ul>
-      <li>Six clear sections: Home, Activity, Storage, Tuning, Support SysCtrl, and Settings.</li>
+      <li>Six clear sections: Home, Activity, Storage, Tuning Pro, Settings, and Support SysCtrl.</li>
       <li>Per-core CPU readings, memory and storage summaries, and expandable hardware details.</li>
       <li>Searchable app activity, bounded session history, exports, and sustained threshold alerts.</li>
       <li>Process management with confirmation and operating-system permission checks.</li>
@@ -23,6 +23,6 @@ import { href, windowsToolsAvailable } from '../lib/site';
       <li>Advanced sections load on demand, with local diagnostics, optional metrics, and tray support.</li>
     </ul>
     <h2>Release status</h2><p>Only verified files appear on the <a href={href('downloads/')}>Downloads page</a>. Beta installers are unsigned; macOS builds are not notarized. Windows storage actions are tested on a disposable virtual disk. Physical GPU tuning, clean install and recovery testing, Linux desktop hardware, and macOS hardware need further validation. Back up data before changing partitions.</p>
-    <h2>Still ahead</h2><p>Undervolting, manual fan control, partition moving, cloning, recovery, paid licensing, and signed updates remain in development. Linux and macOS currently provide monitoring rather than these Windows controls. Donations are voluntary and do not unlock Pro. Follow the <a href={href('roadmap/')}>roadmap</a> for the next milestones.</p>
+    <h2>Still ahead</h2><p>NVIDIA voltage/frequency curves, manual fan control, partition moving, cloning, recovery, Stripe checkout, paid activation, and signed updates remain in development. AMD voltage control needs physical hardware validation. macOS tuning is unavailable. Donations are voluntary and do not unlock Pro. Follow the <a href={href('roadmap/')}>roadmap</a> for the next milestones.</p>
   </article>
 </Layout>

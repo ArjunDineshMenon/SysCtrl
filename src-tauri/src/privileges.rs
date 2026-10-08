@@ -31,7 +31,13 @@ pub fn is_administrator() -> bool {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "linux")]
+pub fn is_administrator() -> bool {
+    // Effective UID is the authority used by the driver, not environment variables.
+    unsafe { libc::geteuid() == 0 }
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
 pub fn is_administrator() -> bool {
     false
 }

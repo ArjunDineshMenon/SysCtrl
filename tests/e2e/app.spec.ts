@@ -41,14 +41,14 @@ test('storage preview explains results and planned tools cannot change hardware'
   await page.getByRole('button', { name: 'Largest files' }).click(); await expect(page.getByText('holiday.mp4', { exact: true })).toBeVisible();
   await page.getByText('About these results', { exact: true }).click(); await expect(page.getByText('Nothing is deleted automatically.', { exact: false })).toBeVisible();
   await navigate(page, 'Home'); await navigate(page, 'Storage'); await expect(page.getByText('Scan complete', { exact: true })).toBeVisible();
-  await navigate(page, 'Tuning'); await expect(page.getByRole('heading', { name: 'Graphics tuning', exact: true })).toBeVisible(); await expect(page.getByText('This preview cannot change hardware.', { exact: false })).toBeVisible(); await expect(page.getByRole('button', { name: 'Review', exact: true })).toHaveCount(0);
-  await page.getByText('Limits & recovery', { exact: true }).click(); await expect(page.getByText('Pro is not yet for sale.', { exact: false })).toBeVisible();
+  await navigate(page, 'Tuning Pro'); await expect(page.getByRole('heading', { name: 'SysCtrl Pro', exact: true })).toBeVisible(); await expect(page.getByText('This preview cannot change hardware.', { exact: false })).toBeVisible(); await expect(page.getByRole('button', { name: 'Review', exact: true })).toHaveCount(0);
+  await page.getByText('Limits & recovery', { exact: true }).click(); await expect(page.getByText('SysCtrl Pro is a free preview while payments and hardware validation are completed.', { exact: false })).toBeVisible();
   await navigate(page, 'Storage'); await page.getByRole('group', { name: 'Storage sections' }).getByRole('button', { name: 'Disk management', exact: true }).click();
   await expect(page.getByText('This preview cannot read or change your disks.', { exact: false })).toBeVisible(); await expect(page.getByRole('button', { name: 'Review change', exact: true })).toHaveCount(0); await expect(page.getByRole('button', { name: 'Apply disk change', exact: true })).toHaveCount(0);
   const product = await (await page.request.get('/product.json')).json();
   await navigate(page, 'Support SysCtrl'); await expect(page.locator('.donation-qr')).toHaveCount(0);
   if (product.donation_qr?.image_path) {
-    await page.getByRole('button', { name: 'Donate with UPI', exact: true }).click();
+    await page.getByRole('button', { name: 'Show donation QR', exact: true }).click();
     await expect(page.getByRole('img', { name: 'UPI donation QR code' })).toBeVisible(); await expect.poll(() => page.locator('.donation-qr').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
     await page.getByRole('button', { name: 'Hide donation QR', exact: true }).click(); await expect(page.locator('.donation-qr')).toHaveCount(0);
   } else { await expect(page.getByText('Donation details are being set up')).toBeVisible(); }
@@ -59,14 +59,14 @@ test('ordinary browser never presents invented hardware readings', async ({ page
 for (const theme of ['light', 'dark']) test(`${theme} sections and expanded details have no serious accessibility violations`, async ({ page }) => {
   test.setTimeout(60000); await page.goto('/?demo=1'); await navigate(page, 'Settings'); await page.getByLabel('Theme', { exact: true }).selectOption(theme); await page.getByRole('button', { name: 'Save settings' }).click();
   async function check(name: string) { const result = await new AxeBuilder({ page }).analyze(); expect(result.violations.filter(v => ['serious','critical'].includes(v.impact || '')), `${theme} ${name}`).toEqual([]); }
-  for (const name of ['Home', 'Activity', 'Storage', 'Tuning', 'Support SysCtrl', 'Settings']) { await navigate(page, name); await check(name); }
+  for (const name of ['Home', 'Activity', 'Storage', 'Tuning Pro', 'Support SysCtrl', 'Settings']) { await navigate(page, name); await check(name); }
   for (const name of ['Apps', 'History', 'Alerts']) { await activity(page, name); await check(name); }
   await navigate(page, 'Home'); await page.getByText('Processor cores', { exact: true }).click(); await page.getByText('About this computer', { exact: true }).click(); await expect(page.getByText('AMD Ryzen 7 7700X')).toBeVisible(); await check('expanded Home');
   await navigate(page, 'Storage'); await page.getByRole('button', { name: 'Preview scan' }).click(); await expect(page.getByText('Scan complete', { exact: true })).toBeVisible(); await check('scan results');
 });
 test('small viewport has no horizontal page overflow', async ({ page }) => {
   await page.setViewportSize({ width: 680, height: 600 }); await page.goto('/?demo=1');
-  for (const name of ['Home', 'Activity', 'Storage', 'Tuning', 'Support SysCtrl', 'Settings']) { await navigate(page, name); expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), name).toBeTruthy(); }
+  for (const name of ['Home', 'Activity', 'Storage', 'Tuning Pro', 'Support SysCtrl', 'Settings']) { await navigate(page, name); expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), name).toBeTruthy(); }
   await navigate(page, 'Home'); await page.getByText('Processor cores', { exact: true }).click(); await page.getByText('About this computer', { exact: true }).click(); await expect(page.getByText('AMD Ryzen 7 7700X')).toBeVisible(); expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'expanded Home').toBeTruthy();
 });
 
@@ -81,7 +81,7 @@ const inventory: DiskInventory = {
 const tuningDevice: GpuTuningDevice = {
   device_id: 'ui-test-gpu', name: 'UI test NVIDIA GPU', power: { current_mw: 100000, default_mw: 100000, min_mw: 50000, max_mw: 150000 },
   graphics_offset: { current_mhz: 0, min_mhz: -200, max_mhz: 200 }, memory_offset: { current_mhz: 0, min_mhz: -500, max_mhz: 500 },
-  graphics_clock_mhz: 1500, memory_clock_mhz: 5000, graphics_lock_mhz: [1000, 1500], memory_lock_mhz: [4000, 5000], voltage_control: false, fan_control: false, unavailable_reasons: ['Voltage control is unavailable.'],
+  graphics_clock_mhz: 1500, memory_clock_mhz: 5000, graphics_lock_mhz: [1000, 1500], memory_lock_mhz: [4000, 5000], voltage_control: false, fan_control: false, voltage: null, graphics_target: null, unavailable_reasons: ['Voltage control is unavailable.'],
 };
 interface NativeUiMock {
   calls: { name: string; args: Record<string, unknown> }[];
@@ -90,7 +90,7 @@ interface NativeUiMock {
 }
 type MockWindow = Window & typeof globalThis & { __SYSCTRL_UI_TEST__: NativeUiMock };
 
-async function mockNative(page: Page, options: { holdDisk?: boolean; holdTuning?: boolean } = {}) {
+async function mockNative(page: Page, options: { holdDisk?: boolean; holdTuning?: boolean; amd?: boolean } = {}) {
   await page.addInitScript(({ inventory, tuningDevice, snapshot, specs, settings, options }) => {
     const state: NativeUiMock = { calls: [], holdDisk: !!options.holdDisk, holdTuning: !!options.holdTuning, diskError: null, tuningError: null };
     const target = window as MockWindow & { isTauri: boolean; __TAURI_INTERNALS__: unknown; __TAURI_EVENT_PLUGIN_INTERNALS__: unknown };
@@ -99,6 +99,7 @@ async function mockNative(page: Page, options: { holdDisk?: boolean; holdTuning?
     const callbacks = new Map<number, (event: unknown) => void>(); const timers = new Map<number, ReturnType<typeof setInterval>>();
     const clone = <T,>(value: T): T => structuredClone(value);
     const tuning = { platform: 'windows', available: true, message: 'UI test fixture; no graphics driver is connected.', driver_version: 'UI test', devices: [tuningDevice] };
+    if(options.amd) Object.assign(tuning.devices[0], {device_id:'AMD-504349',name:'UI test AMD GPU',power:null,graphics_offset:null,memory_offset:null,graphics_lock_mhz:[],memory_lock_mhz:[],voltage_control:true,voltage:{current:1000,min:800,max:1200,step:10},graphics_target:{current:2000,min:1000,max:2500,step:1}});
     const currentSnapshot = () => ({ ...clone(snapshot), timestamp_ms: Date.now(), demo: false });
     target.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: (_event: string, id: number) => { clearInterval(timers.get(id)); timers.delete(id); callbacks.delete(id); } };
     target.__TAURI_INTERNALS__ = {
@@ -129,6 +130,7 @@ async function mockNative(page: Page, options: { holdDisk?: boolean; holdTuning?
               if (state.tuningError) { reject({ code: 'driver_error', message: state.tuningError }); return; }
               const action = args.request.action;
               if (action.kind === 'power_limit') tuning.devices[0].power!.current_mw = action.milliwatts;
+              if (action.kind === 'voltage_target') tuning.devices[0].voltage!.current = action.millivolts;
               if (action.kind === 'graphics_offset') tuning.devices[0].graphics_offset!.current_mhz = action.mhz;
               resolve({ device: clone(tuning.devices[0]), changed: true, steps: [{ action: action.kind, success: true, message: 'UI test driver readback matched.' }], message: 'UI test graphics change confirmed by readback.' });
             };
@@ -177,7 +179,7 @@ test('disk writes lock navigation and native failure requires a fresh review wit
   await page.getByRole('button', { name: 'Review change', exact: true }).click(); await page.getByLabel('Disk change confirmation').fill('CONFIRM DISK 3'); await page.getByRole('button', { name: 'Apply disk change', exact: true }).click();
   await expect(page.getByText('Windows is applying your change.', { exact: false })).toBeVisible();
   const nav = page.getByRole('navigation', { name: 'Main navigation' });
-  for (const name of ['Home', 'Activity', 'Tuning', 'Support SysCtrl', 'Settings']) await expect(nav.getByRole('button', { name, exact: true })).toBeDisabled();
+  for (const name of ['Home', 'Activity', 'Tuning Pro', 'Support SysCtrl', 'Settings']) await expect(nav.getByRole('button', { name, exact: true })).toBeDisabled();
   await expect(page.getByRole('link', { name: 'SysCtrl home', exact: true })).toHaveAttribute('aria-disabled', 'true');
   for (const name of ['Space & files', 'Disk management']) await expect(page.getByRole('group', { name: 'Storage sections' }).getByRole('button', { name, exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Refresh disks', exact: true })).toBeDisabled(); await expect(page.getByRole('button', { name: 'Cancel review', exact: true })).toBeDisabled(); await expect(page.getByLabel('Disk operation')).toBeDisabled();
@@ -198,7 +200,7 @@ test('creating a partition reviews the chosen free space and filesystem before a
 });
 
 test('graphics tuning blocks invalid offsets and requires risk acknowledgment; failure stays explicit', async ({ page }) => {
-  await mockNative(page, { holdTuning: true }); await navigate(page, 'Tuning');
+  await mockNative(page, { holdTuning: true }); await navigate(page, 'Tuning Pro');
   const input = page.getByLabel('Graphics clock offset', { exact: true }); const review = page.locator('.tuning-control').filter({ has: input }).getByRole('button', { name: 'Review', exact: true });
   await expect(input).toHaveValue('0'); await expect(review).toBeDisabled();
   for (const value of ['201', '-201', '150.5', '']) { await input.fill(value); await expect(review, `Offset ${value} cannot be reviewed`).toBeDisabled(); }
@@ -212,11 +214,44 @@ test('graphics tuning blocks invalid offsets and requires risk acknowledgment; f
 });
 
 test('power tuning uses watts and refreshes the value returned by the driver', async ({ page }) => {
-  await mockNative(page); await navigate(page, 'Tuning');
+  await mockNative(page); await navigate(page, 'Tuning Pro');
   const input = page.getByLabel('UI test NVIDIA GPU power limit in watts', { exact: true }); const review = page.locator('.tuning-control').filter({ has: input }).getByRole('button', { name: 'Review', exact: true });
   await expect(input).toHaveValue('100'); for (const value of ['49.9', '150.1', '100']) { await input.fill(value); await expect(review).toBeDisabled(); }
   await input.fill('90.5'); await review.click(); const dialog = page.getByRole('dialog', { name: 'Apply graphics change?' });
   await dialog.getByLabel('I saved my work and understand this can cause instability.', { exact: true }).check(); await dialog.getByRole('button', { name: 'Apply change', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'UI test graphics change confirmed by readback.', exact: true })).toBeVisible(); await expect(input).toHaveValue('90.5'); await expect(review).toBeDisabled();
   expect(await writeCalls(page, 'apply_gpu_tuning')).toEqual([{ name: 'apply_gpu_tuning', args: { request: { device_id: 'ui-test-gpu', acknowledge_risk: true, action: { kind: 'power_limit', milliwatts: 90500 } } } }]);
+});
+
+test('support stays below the tools and profiles persist drafts without applying hardware changes', async ({ page }) => {
+  await mockNative(page); await navigate(page, 'Tuning Pro');
+  const nav = page.getByRole('navigation', {name:'Main navigation'});
+  await expect(nav.getByRole('button').last()).toHaveAccessibleName('Support SysCtrl');
+  const support = await nav.getByRole('button', {name:'Support SysCtrl'}).boundingBox();
+  const settings = await nav.getByRole('button', {name:'Settings', exact:true}).boundingBox();
+  expect(support!.y).toBeGreaterThan(settings!.y + settings!.height + 30);
+  const input = page.getByLabel('Graphics clock offset', {exact:true});
+  await input.fill('100'); await page.getByRole('button', {name:'Save draft',exact:true}).click();
+  await expect(page.getByRole('button', {name:'Profile 1, saved',exact:true})).toHaveAttribute('aria-pressed','true');
+  await input.fill('-50'); await page.getByRole('button', {name:'Load draft',exact:true}).click();
+  await expect(input).toHaveValue('100'); expect(await writeCalls(page,'apply_gpu_tuning')).toHaveLength(0);
+  await navigate(page,'Home'); await navigate(page,'Tuning Pro');
+  await expect(input).toHaveValue('0'); await page.getByRole('button', {name:'Load draft',exact:true}).click();
+  await expect(input).toHaveValue('100'); expect(await writeCalls(page,'apply_gpu_tuning')).toHaveLength(0);
+});
+
+test('AMD voltage requires driver step, risk acknowledgment, and component terms before apply', async ({page}) => {
+  await mockNative(page, {amd:true}); await navigate(page,'Tuning Pro');
+  const input=page.getByLabel('Voltage target', {exact:true});
+  const review=page.locator('.tuning-control').filter({has:input}).getByRole('button',{name:'Review',exact:true});
+  for(const value of ['799','1201','905','']) { await input.fill(value); await expect(review).toBeDisabled(); }
+  await input.fill('900'); await review.click();
+  const dialog=page.getByRole('dialog',{name:'Apply graphics change?'}); const apply=dialog.getByRole('button',{name:'Apply change',exact:true});
+  await dialog.getByLabel('I saved my work and understand this can cause instability.',{exact:true}).check();
+  await expect(apply).toBeDisabled(); expect(await writeCalls(page,'apply_gpu_tuning')).toHaveLength(0);
+  await dialog.getByText('Read AMD tuning component terms', {exact:true}).click();
+  await expect(dialog.locator('.amd-terms pre')).toContainText('END USER LICENSE AGREEMENT');
+  await dialog.getByLabel('I accept the AMD tuning component terms below.',{exact:false}).check(); await apply.click();
+  await expect(dialog).toHaveCount(0); await expect(input).toHaveValue('900');
+  expect(await writeCalls(page,'apply_gpu_tuning')).toEqual([{name:'apply_gpu_tuning',args:{request:{device_id:'AMD-504349',acknowledge_risk:true,acknowledge_amd_terms:true,action:{kind:'voltage_target',millivolts:900}}}}]);
 });

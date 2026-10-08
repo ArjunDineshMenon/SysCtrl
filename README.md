@@ -2,7 +2,7 @@
 
 A readable, private desktop system monitor built with Tauri 2, Rust, React, and TypeScript.
 
-**Public beta, version 0.4.0.** Windows is the primary beta target. Linux and macOS builds are experimental; sensor coverage depends on the operating system, hardware, and installed drivers. Installers are currently unsigned, and macOS builds are not notarized.
+**Public beta, version 0.5.0.** Windows is the primary beta target. Linux and macOS builds are experimental; sensor coverage depends on the operating system, hardware, and installed drivers. Installers are currently unsigned, and macOS builds are not notarized.
 
 Visit [SysCtrl](https://sysctrl.arjundineshmenon1.chatgpt.site/) for public downloads, release notes, and support. Installers are mirrored independently of the private source repository, with OS/architecture requirements and SHA-256 checksums.
 
@@ -11,7 +11,7 @@ Visit [SysCtrl](https://sysctrl.arjundineshmenon1.chatgpt.site/) for public down
 - Home: readable CPU, memory, GPU, and network summaries; per-core CPU, cooling, and computer details expand when needed.
 - Activity: searchable/sortable apps, confirmation before ending eligible tasks, bounded one-hour session history, exports, and persistent local alerts with sustained crossings and cooldowns. Task termination stays within your user permissions; Windows ends the process and Unix sends TERM.
 - Storage: mounted volume capacity/activity and a cancellable, read-only native folder space analyzer. Largest files/folders are bounded; no cleanup or partition writes happen automatically.
-- Tuning: Windows NVIDIA clock offsets/locks and power limits where the driver supports them, with bounds, confirmation, and available readback. Undervolting and manual fan writes remain unavailable.
+- Tuning Pro preview: supported NVIDIA power/clocks on Windows and Linux; AMD voltage targets/offsets and maximum core frequency on compatible Windows ADLX drivers; bounded sliders, review, readback, and five per-GPU local draft profiles. NVIDIA voltage curves and manual fans remain unavailable. Linux writes require an already privileged process; a dedicated helper is pending.
 - Storage tools: Windows disk maps, reviewed NTFS resize, partition creation, data-volume format/delete, and drive-letter changes. Typed confirmation, identity checks, protection gates, and a disposable-VHD integration test.
 - Support: first-party support links and the owner-provided, verified donation QR, revealed on demand.
 - Settings: light/dark/system themes, opt-in startup and close-to-tray, redacted diagnostics preview/export.
@@ -73,10 +73,10 @@ GPU discovery runs in the background every 30 seconds. Workers use stable device
 
 ## Website and donations
 
-The website includes Downloads, Docs, Roadmap, Changelog, Support, Privacy, Terms, and Donate. Run `npm run dev:website` or `npm run build:website` separately. Production links and assets use the Site origin root.
+The website includes Downloads, Docs, Roadmap, Changelog, Support, Privacy, Terms, Donate, and Pro. Google sign-in is implemented but unavailable until owner credentials are configured. Planned one-time Pro pricing is US$0.50 / ₹49; Stripe checkout and paid activation are disabled. See [payment setup](docs/PAYMENTS.md). Run `npm run dev:website` or `npm run build:website` separately. Production links and assets use the Site origin root.
 
 `public/product.json` controls public links and `donation_qr: { image_path }`. Put an owner-provided QR image in `public/donations/` and point `image_path` to `/donations/filename.png`. It must encode the supplied recipient details; verify the payment destination before publishing. No payment credentials belong in public files. A donation does not activate paid features or imply payment verification.
 
-`public/releases.json` controls validated download artifacts. Release publication mirrors and verifies actual bytes before switching the public manifest. A platform with no verified artifact offers no download. Signed automatic updates, Stripe licensing, undervolting, fan control, cloning, partition moving, and recovery remain in development. Windows disk and GPU controls still require the physical-hardware and recovery matrix before a stable release.
+`public/releases.json` controls validated download artifacts. Release publication mirrors and verifies actual bytes before switching the public manifest. A platform with no verified artifact offers no download. Signed automatic updates, Stripe licensing, NVIDIA voltage curves, fan control, cloning, partition moving, and recovery remain in development. Windows disk and GPU controls still require the physical-hardware and recovery matrix before a stable release.
 
-MIT licensed. See [LICENSE](LICENSE).
+The core is MIT licensed; see [LICENSE](LICENSE). The AMD tuning component uses separately licensed SDK headers and requires its component terms, bundled in the app.

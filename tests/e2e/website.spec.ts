@@ -10,7 +10,7 @@ const release = JSON.parse(readFileSync(new URL('../../public/releases.json', im
 const product = JSON.parse(readFileSync(new URL('../../public/product.json', import.meta.url), 'utf8')) as {
   donation_qr?: { image_path: string } | null;
 };
-const routes = ['', 'downloads/', 'donate/', 'docs/', 'roadmap/', 'changelog/', 'privacy/', 'terms/', 'support/'];
+const routes = ['', 'downloads/', 'donate/', 'docs/', 'roadmap/', 'changelog/', 'privacy/', 'terms/', 'support/', 'pro/'];
 
 test('every page loads accessibly without public source links', async ({ page }) => {
   const errors: string[] = [];

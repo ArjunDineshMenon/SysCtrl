@@ -12,6 +12,8 @@ mod settings;
 mod specs;
 mod storage;
 mod tuning;
+#[cfg(target_os = "windows")]
+mod tuning_amd;
 
 use std::sync::{
     atomic::{AtomicBool, Ordering},

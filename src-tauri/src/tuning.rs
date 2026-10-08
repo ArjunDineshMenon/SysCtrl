@@ -11,7 +11,7 @@ pub struct TuningError {
     pub message: String,
 }
 impl TuningError {
-    fn new(code: &'static str, message: impl Into<String>) -> Self {
+    pub(crate) fn new(code: &'static str, message: impl Into<String>) -> Self {
         Self {
             code,
             message: message.into(),
@@ -32,6 +32,13 @@ pub struct OffsetControl {
     pub max_mhz: i32,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScalarControl {
+    pub current: i32,
+    pub min: i32,
+    pub max: i32,
+    pub step: i32,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GpuTuningDevice {
     pub device_id: String,
     pub name: String,
@@ -44,6 +51,8 @@ pub struct GpuTuningDevice {
     pub memory_lock_mhz: Vec<u32>,
     pub voltage_control: bool,
     pub fan_control: bool,
+    pub voltage: Option<ScalarControl>,
+    pub graphics_target: Option<ScalarControl>,
     pub unavailable_reasons: Vec<String>,
 }
 #[derive(Debug, Serialize)]
@@ -62,17 +71,21 @@ pub enum GpuTuningAction {
     MemoryOffset { mhz: i32 },
     GraphicsLock { min_mhz: u32, max_mhz: u32 },
     MemoryLock { min_mhz: u32, max_mhz: u32 },
+    VoltageTarget { millivolts: i32 },
+    GraphicsTarget { mhz: i32 },
     ResetAll,
 }
-#[cfg(any(target_os = "windows", test))]
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
 impl GpuTuningAction {
-    fn name(&self) -> &'static str {
+    pub(crate) fn name(&self) -> &'static str {
         match self {
             Self::PowerLimit { .. } => "power_limit",
             Self::GraphicsOffset { .. } => "graphics_offset",
             Self::MemoryOffset { .. } => "memory_offset",
             Self::GraphicsLock { .. } => "graphics_lock",
             Self::MemoryLock { .. } => "memory_lock",
+            Self::VoltageTarget { .. } => "voltage_target",
+            Self::GraphicsTarget { .. } => "graphics_target",
             Self::ResetAll => "reset_all",
         }
     }
@@ -82,6 +95,8 @@ impl GpuTuningAction {
 pub struct GpuTuningRequest {
     pub device_id: String,
     pub acknowledge_risk: bool,
+    #[serde(default)]
+    pub acknowledge_amd_terms: bool,
     pub action: GpuTuningAction,
 }
 #[derive(Debug, Serialize)]
@@ -100,6 +115,8 @@ pub struct GpuTuningResult {
 }
 
 fn validate_request(request: &GpuTuningRequest, administrator: bool) -> Result<(), TuningError> {
+    // Also deserialized on non-AMD platforms, where no SDK component is loaded.
+    let _ = request.acknowledge_amd_terms;
     if !administrator {
         return Err(TuningError::new(
             "administrator_required",
@@ -113,10 +130,17 @@ fn validate_request(request: &GpuTuningRequest, administrator: bool) -> Result<(
         ));
     }
     let id = &request.device_id;
-    if !id.starts_with("GPU-")
-        || id.len() > 128
-        || id.len() <= 4
-        || !id[4..].bytes().all(|c| c.is_ascii_hexdigit() || c == b'-')
+    let amd = id.strip_prefix("AMD-").is_some_and(|v| {
+        !v.is_empty()
+            && v.len() <= 1024
+            && v.len() % 2 == 0
+            && v.bytes().all(|b| b.is_ascii_hexdigit())
+    });
+    if !amd
+        && (!id.starts_with("GPU-")
+            || id.len() > 128
+            || id.len() <= 4
+            || !id[4..].bytes().all(|c| c.is_ascii_hexdigit() || c == b'-'))
     {
         return Err(TuningError::new(
             "invalid_device",
@@ -126,8 +150,11 @@ fn validate_request(request: &GpuTuningRequest, administrator: bool) -> Result<(
     Ok(())
 }
 
-#[cfg(any(target_os = "windows", test))]
-fn validate_action(device: &GpuTuningDevice, action: &GpuTuningAction) -> Result<(), TuningError> {
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
+pub(crate) fn validate_action(
+    device: &GpuTuningDevice,
+    action: &GpuTuningAction,
+) -> Result<(), TuningError> {
     let invalid = || {
         TuningError::new(
             "out_of_range",
@@ -180,12 +207,29 @@ fn validate_action(device: &GpuTuningDevice, action: &GpuTuningAction) -> Result
                 return Err(invalid());
             }
         }
+        GpuTuningAction::VoltageTarget { millivolts: value }
+        | GpuTuningAction::GraphicsTarget { mhz: value } => {
+            let bounds = if matches!(action, GpuTuningAction::VoltageTarget { .. }) {
+                &device.voltage
+            } else {
+                &device.graphics_target
+            };
+            let range = bounds.as_ref().ok_or_else(unsupported)?;
+            if (matches!(action, GpuTuningAction::GraphicsTarget { .. }) && range.min <= 0)
+                || range.min > range.max
+                || range.step <= 0
+                || !(range.min..=range.max).contains(&value)
+                || (i64::from(value) - i64::from(range.min)) % i64::from(range.step) != 0
+            {
+                return Err(invalid());
+            }
+        }
         GpuTuningAction::ResetAll => {}
     }
     Ok(())
 }
 
-#[cfg(any(target_os = "windows", test))]
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
 trait GpuControl {
     fn snapshot(&self) -> Result<GpuTuningDevice, TuningError>;
     fn apply(&mut self, action: &GpuTuningAction) -> Result<(), TuningError>;
@@ -193,9 +237,15 @@ trait GpuControl {
     fn reset_memory_lock(&mut self) -> Result<(), TuningError>;
 }
 
-#[cfg(any(target_os = "windows", test))]
-fn readback_matches(action: &GpuTuningAction, device: &GpuTuningDevice) -> Option<bool> {
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
+pub(crate) fn readback_matches(action: &GpuTuningAction, device: &GpuTuningDevice) -> Option<bool> {
     match *action {
+        GpuTuningAction::VoltageTarget { millivolts } => {
+            device.voltage.as_ref().map(|v| v.current == millivolts)
+        }
+        GpuTuningAction::GraphicsTarget { mhz } => {
+            device.graphics_target.as_ref().map(|v| v.current == mhz)
+        }
         GpuTuningAction::PowerLimit { milliwatts } => {
             device.power.as_ref().map(|p| p.current_mw == milliwatts)
         }
@@ -213,7 +263,7 @@ fn readback_matches(action: &GpuTuningAction, device: &GpuTuningDevice) -> Optio
     }
 }
 
-#[cfg(any(target_os = "windows", test))]
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
 fn execute(
     control: &mut impl GpuControl,
     action: &GpuTuningAction,
@@ -347,7 +397,7 @@ fn execute(
     })
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "linux"))]
 mod nvidia {
     use super::*;
     use nvml_wrapper::{
@@ -384,6 +434,28 @@ mod nvidia {
         };
         TuningError::new(code, message)
     }
+    #[cfg(target_os = "linux")]
+    fn initialize() -> Result<Nvml, TuningError> {
+        // Explicit trusted system locations, never a user-supplied library path.
+        for path in [
+            "/usr/lib/x86_64-linux-gnu/libnvidia-ml.so.1",
+            "/usr/lib64/libnvidia-ml.so.1",
+            "/usr/lib/libnvidia-ml.so.1",
+            "/usr/lib/aarch64-linux-gnu/libnvidia-ml.so.1",
+        ] {
+            if std::path::Path::new(path).is_file() {
+                return Nvml::builder()
+                    .lib_path(std::ffi::OsStr::new(path))
+                    .init()
+                    .map_err(error);
+            }
+        }
+        Err(TuningError::new(
+            "driver_unavailable",
+            "A supported NVIDIA Linux driver is required. WSL does not expose desktop GPU tuning.",
+        ))
+    }
+    #[cfg(target_os = "windows")]
     fn initialize() -> Result<Nvml, TuningError> {
         if let Some(system) = crate::privileges::system_directory() {
             let path = system.join("nvml.dll");
@@ -488,6 +560,8 @@ mod nvidia {
                 memory_lock_mhz: memory_clocks,
                 voltage_control: false,
                 fan_control: false,
+                voltage: None,
+                graphics_target: None,
                 unavailable_reasons: reasons,
             })
         }
@@ -513,7 +587,9 @@ mod nvidia {
                 GpuTuningAction::MemoryLock { min_mhz, max_mhz } => {
                     self.device.set_mem_locked_clocks(min_mhz, max_mhz)
                 }
-                GpuTuningAction::ResetAll => {
+                GpuTuningAction::ResetAll
+                | GpuTuningAction::VoltageTarget { .. }
+                | GpuTuningAction::GraphicsTarget { .. } => {
                     return Err(TuningError::new(
                         "invalid_action",
                         "Reset must be dispatched as individual driver operations",
@@ -534,7 +610,7 @@ mod nvidia {
             Ok(nvml) => nvml,
             Err(error) => {
                 return TuningStatus {
-                    platform: "windows",
+                    platform: std::env::consts::OS,
                     available: false,
                     message: Some(error.message),
                     driver_version: None,
@@ -546,7 +622,7 @@ mod nvidia {
             .filter_map(|i| nvml.device_by_index(i).ok())
             .filter_map(|device| NvidiaControl { device }.snapshot().ok())
             .collect::<Vec<_>>();
-        TuningStatus { platform: "windows", available: !devices.is_empty(), message: Some("Only driver-reported NVIDIA controls are available. Support for applying a queried control is ultimately decided by the driver.".into()),
+        TuningStatus { platform: std::env::consts::OS, available: !devices.is_empty(), message: Some("Controls depend on the graphics card and installed driver. A queried range does not guarantee that the driver permits writes.".into()),
             driver_version: nvml.sys_driver_version().ok(), devices }
     }
     pub fn apply(request: GpuTuningRequest) -> Result<GpuTuningResult, TuningError> {
@@ -562,16 +638,20 @@ mod nvidia {
 pub async fn get_tuning_status() -> Result<TuningStatus, TuningError> {
     tauri::async_runtime::spawn_blocking(|| {
         let _guard = CONTROL_LOCK.try_lock().map_err(|_| TuningError::new("busy", "A hardware operation is already in progress"))?;
-        #[cfg(target_os = "windows")]
-        { Ok(nvidia::status()) }
-        #[cfg(not(target_os = "windows"))]
-        { Ok(TuningStatus { platform: std::env::consts::OS, available: false, message: Some("Hardware tuning is currently available only on supported Windows NVIDIA systems.".into()), driver_version: None, devices: vec![] }) }
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        { let status = nvidia::status();
+          #[cfg(target_os = "windows")]
+          let status = { let mut status = status; status.devices.extend(crate::tuning_amd::devices()); status.available = !status.devices.is_empty();
+            if status.available { status.message = Some("Only controls reported by the installed NVIDIA or AMD driver are shown.".into()); } status };
+          Ok(status) }
+        #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+        { Ok(TuningStatus { platform: std::env::consts::OS, available: false, message: Some("macOS tuning is unavailable: SysCtrl does not have a supported driver API for changing GPU voltage or clocks. Monitoring remains available.".into()), driver_version: None, devices: vec![] }) }
     }).await.map_err(|_| TuningError::new("worker_failed", "The hardware control worker could not complete"))?
 }
 
 #[tauri::command]
 pub async fn apply_gpu_tuning(request: GpuTuningRequest) -> Result<GpuTuningResult, TuningError> {
-    if !cfg!(target_os = "windows") {
+    if !cfg!(any(target_os = "windows", target_os = "linux")) {
         return Err(TuningError::new(
             "unsupported",
             "Hardware tuning currently requires Windows",
@@ -591,10 +671,14 @@ pub async fn apply_gpu_tuning(request: GpuTuningRequest) -> Result<GpuTuningResu
             .try_lock()
             .map_err(|_| TuningError::new("busy", "A hardware operation is already in progress"))?;
         #[cfg(target_os = "windows")]
+        if request.device_id.starts_with("AMD-") {
+            return crate::tuning_amd::apply(request);
+        }
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
         {
             nvidia::apply(request)
         }
-        #[cfg(not(target_os = "windows"))]
+        #[cfg(not(any(target_os = "windows", target_os = "linux")))]
         {
             let _ = (request.device_id, request.action);
             Err(TuningError::new(
@@ -641,6 +725,8 @@ mod tests {
             memory_lock_mhz: vec![5000, 6000],
             voltage_control: false,
             fan_control: false,
+            voltage: None,
+            graphics_target: None,
             unavailable_reasons: vec![],
         }
     }
@@ -808,6 +894,7 @@ mod tests {
         let mut request = GpuTuningRequest {
             device_id: device().device_id,
             acknowledge_risk: false,
+            acknowledge_amd_terms: false,
             action: GpuTuningAction::ResetAll,
         };
         assert_eq!(
@@ -823,6 +910,60 @@ mod tests {
         assert_eq!(
             validate_request(&request, true).unwrap_err().code,
             "invalid_device"
+        );
+    }
+    #[test]
+    fn voltage_targets_and_offsets_enforce_driver_bounds_and_step_before_writes() {
+        let mut control = FakeControl::default();
+        assert_eq!(
+            execute(
+                &mut control,
+                &GpuTuningAction::VoltageTarget { millivolts: 900 }
+            )
+            .unwrap_err()
+            .code,
+            "unsupported"
+        );
+        control.device.voltage = Some(ScalarControl {
+            current: 0,
+            min: -100,
+            max: 0,
+            step: 5,
+        });
+        for value in [-101, -99, 1, i32::MIN, i32::MAX] {
+            assert_eq!(
+                execute(
+                    &mut control,
+                    &GpuTuningAction::VoltageTarget { millivolts: value }
+                )
+                .unwrap_err()
+                .code,
+                "out_of_range"
+            );
+        }
+        assert!(control.writes.is_empty());
+        assert!(validate_action(
+            &control.device,
+            &GpuTuningAction::VoltageTarget { millivolts: -50 }
+        )
+        .is_ok());
+        control.device.voltage = Some(ScalarControl {
+            current: 1000,
+            min: 800,
+            max: 1200,
+            step: 10,
+        });
+        assert!(validate_action(
+            &control.device,
+            &GpuTuningAction::VoltageTarget { millivolts: 900 }
+        )
+        .is_ok());
+        assert_eq!(
+            readback_matches(
+                &GpuTuningAction::VoltageTarget { millivolts: 1000 },
+                &control.device
+            ),
+            Some(true)
         );
     }
     #[cfg(target_os = "windows")]
