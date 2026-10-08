@@ -24,7 +24,7 @@ export interface DiskInventory { supported: boolean; elevated: boolean; disks: D
 export interface DiskResizeAssessment { disk_id: string; partition_id: string; current_size_bytes: number; min_size_bytes: number | null; max_size_bytes: number | null; expandable_bytes: number; non_adjacent_free_bytes: number; explanation: string; blocked_reason: string | null }
 export interface DiskRequest { disk_id: string; partition_id: string | null; operation: 'resize' | 'create' | 'drive_letter' | 'format' | 'delete' | 'optimize' | 'check_filesystem' | 'rename'; size_bytes: number | null; offset_bytes: number | null; drive_letter: string | null; filesystem: 'NTFS' | 'exFAT' | null; label: string | null }
 export interface DiskPlan { plan_id: number; expires_at_ms: number; request: DiskRequest; summary: string; warnings: string[]; confirmation_text: string }
-export interface DiskApplyResult { message: string; inventory: DiskInventory }
+export interface DiskApplyResult { message: string; warnings: string[]; inventory: DiskInventory }
 export interface ProcessReading { pid: number; start_time: number; can_terminate: boolean; name: string; user: string | null; cpu_percent: number; memory_mb: number; state: string }
 export interface AlertEvent { timestamp_ms: number; device_id: string; title: string; message: string }
 export interface Host { hostname: string; distro: string; distro_version: string | null; kernel: string; arch: string }

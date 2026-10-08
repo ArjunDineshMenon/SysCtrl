@@ -131,6 +131,7 @@ pub struct DiskPlan {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DiskApplyResult {
     pub message: String,
+    pub warnings: Vec<String>,
     pub inventory: DiskInventory,
 }
 #[derive(Clone)]
@@ -356,7 +357,20 @@ impl DiskManager {
             .unwrap_or("Windows finished the disk operation.")
             .to_owned();
         let inventory = self.inventory().map_err(|error| DiskError::new("refresh_failed", format!("The operation finished, but refreshed inventory is unavailable: {}. Refresh before taking another action.", error.message)))?;
-        Ok(DiskApplyResult { message, inventory })
+        let warnings = response
+            .get("warnings")
+            .and_then(serde_json::Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(serde_json::Value::as_str)
+            .take(8)
+            .map(|warning| warning.chars().take(512).collect())
+            .collect();
+        Ok(DiskApplyResult {
+            message,
+            warnings,
+            inventory,
+        })
     }
 }
 

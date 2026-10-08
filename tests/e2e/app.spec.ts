@@ -91,7 +91,7 @@ interface NativeUiMock {
 }
 type MockWindow = Window & typeof globalThis & { __SYSCTRL_UI_TEST__: NativeUiMock };
 
-async function mockNative(page: Page, options: { holdDisk?: boolean; holdTuning?: boolean; amd?: boolean; holdResize?: boolean; blockedExpansion?: boolean } = {}) {
+async function mockNative(page: Page, options: { holdDisk?: boolean; holdTuning?: boolean; amd?: boolean; holdResize?: boolean; blockedExpansion?: boolean; diskWarnings?: string[] } = {}) {
   await page.addInitScript(({ inventory, tuningDevice, snapshot, specs, settings, options }) => {
     const state: NativeUiMock = { calls: [], holdDisk: !!options.holdDisk, holdTuning: !!options.holdTuning, diskError: null, tuningError: null };
     const target = window as MockWindow & { isTauri: boolean; __TAURI_INTERNALS__: unknown; __TAURI_EVENT_PLUGIN_INTERNALS__: unknown };
@@ -129,7 +129,7 @@ async function mockNative(page: Page, options: { holdDisk?: boolean; holdTuning?
           });
           case 'preview_disk_operation': return { plan_id: ++nextPlan, expires_at_ms: Date.now() + 120000, request: clone(args.request), summary: `UI test review: ${args.request.operation} UI test data on Disk 3.`, warnings: ['Keep a verified backup. This test does not touch a disk.'], confirmation_text: 'CONFIRM DISK 3' };
           case 'apply_disk_operation': return new Promise((resolve, reject) => {
-            state.finishDisk = () => state.diskError ? reject({ code: 'disk_changed', message: state.diskError }) : resolve({ message: 'UI test disk change completed.', inventory: clone(inventory) });
+            state.finishDisk = () => state.diskError ? reject({ code: 'disk_changed', message: state.diskError }) : resolve({ message: 'UI test disk change completed.', warnings: options.diskWarnings ?? [], inventory: clone(inventory) });
             if (!state.holdDisk) state.finishDisk();
           });
           case 'get_tuning_status': return clone(tuning);
@@ -330,4 +330,16 @@ test('volume rename does not request formatting and map segments select their ta
   expect(await writeCalls(page, 'apply_disk_operation')).toHaveLength(0);
   const result = await new AxeBuilder({ page }).analyze();
   expect(result.violations.filter(v => ['serious','critical'].includes(v.impact || ''))).toEqual([]);
+});
+
+
+test('Windows maintenance warnings are visible and do not trigger an automatic retry', async ({ page }) => {
+  await mockNative(page, { diskWarnings: ['This media does not support the requested maintenance.'] }); await diskTools(page);
+  await page.getByLabel('Disk operation', { exact: true }).selectOption('optimize');
+  await page.getByRole('button', { name: 'Review change', exact: true }).click();
+  await page.getByLabel('Disk change confirmation').fill('CONFIRM DISK 3');
+  await page.getByRole('button', { name: 'Apply disk change', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Windows reported warnings');
+  await expect(page.getByRole('alert')).toContainText('This media does not support the requested maintenance.');
+  expect(await writeCalls(page, 'apply_disk_operation')).toHaveLength(1);
 });

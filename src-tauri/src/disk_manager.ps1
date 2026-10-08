@@ -101,6 +101,7 @@ public static class SysCtrlVolumeLock {
 }
 
 $createdPartition = $false
+$operationWarnings = @()
 try {
     $inputData = [Console]::In.ReadToEnd() | ConvertFrom-Json
     if ($inputData.mode -eq 'inventory') { Get-Snapshot $inputData.resize_disk_id $inputData.resize_partition_id | ConvertTo-Json -Compress -Depth 12; exit 0 }
@@ -148,7 +149,7 @@ try {
     }
     switch ($r.operation) {
         'rename' {
-            Storage\Set-Volume -InputObject $nativeVolume -NewFileSystemLabel ([string]$r.label) | Out-Null
+            Storage\Set-Volume -InputObject $nativeVolume -NewFileSystemLabel ([string]$r.label) -WarningAction SilentlyContinue -WarningVariable operationWarnings | Out-Null
             $readback = @($nativePartition | Storage\Get-Volume)
             if ($readback.Count -ne 1 -or [string]$readback[0].Path -cne $p.volume_id -or [string]$readback[0].FileSystemLabel -cne [string]$r.label) { throw 'Windows did not confirm the new volume label. Refresh and inspect the result before retrying.' }
             $completionMessage = 'The volume label was changed without formatting and confirmed by Windows.'
@@ -156,12 +157,12 @@ try {
         'optimize' {
             # With no strategy flags, Windows chooses maintenance for the media.
             # Do not force defragmentation on SSDs or request normal/high priority.
-            Storage\Optimize-Volume -InputObject $nativeVolume -Confirm:$false -WarningAction Stop | Out-Null
+            Storage\Optimize-Volume -InputObject $nativeVolume -Confirm:$false -WarningAction SilentlyContinue -WarningVariable operationWarnings | Out-Null
             $completionMessage = 'Windows finished the optimization request. Depending on the drive, it may have performed maintenance or determined no action was needed.'
         }
         'check_filesystem' {
             # Scan only: never schedule repair, take the volume offline, or reboot.
-            $scanResult = @(Storage\Repair-Volume -InputObject $nativeVolume -Scan -Confirm:$false -WarningAction Stop)
+            $scanResult = @(Storage\Repair-Volume -InputObject $nativeVolume -Scan -Confirm:$false -WarningAction SilentlyContinue -WarningVariable operationWarnings)
             $scanText = [string]($scanResult -join ', ')
             if ($scanText.Length -gt 512) { $scanText = $scanText.Substring(0,512) }
             if ([string]::IsNullOrWhiteSpace($scanText)) { $scanText = 'Windows returned no diagnostic summary; a clean filesystem has not been confirmed.' }
@@ -192,7 +193,10 @@ try {
         'delete' { Assert-NotInUse $p.volume_id; Storage\Remove-Partition -InputObject $nativePartition -Confirm:$false | Out-Null }
         default { throw 'Unsupported operation.' }
     }
-    @{ok=$true; message=$completionMessage} | ConvertTo-Json -Compress
+    # Storage CIM cmdlets reject WarningAction Stop. Capture warnings instead of
+    # mixing them into stdout JSON or claiming that a warning means success.
+    $warningText = @($operationWarnings | Select-Object -First 8 | ForEach-Object { $text = [string]$_; $text.Substring(0, [Math]::Min(512, $text.Length)) })
+    @{ok=$true; message=$completionMessage; warnings=$warningText} | ConvertTo-Json -Compress
 } catch {
     $message = $_.Exception.Message
     if ($createdPartition) { $message = 'A new partition was created, but formatting did not complete. Do not repeat creation; refresh the layout and inspect the new partition. ' + $message }

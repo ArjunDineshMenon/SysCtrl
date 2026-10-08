@@ -10,13 +10,14 @@ function partitionName(partition: DiskPartition) { return `${partition.drive_let
 export default function DiskManager({ onBusyChange }: { onBusyChange: (busy: boolean) => void }) {
   const [inventory, setInventory] = useState<DiskInventory | null>(null); const [loading, setLoading] = useState(true); const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null); const [message, setMessage] = useState<string | null>(null);
+  const [operationWarnings, setOperationWarnings] = useState<string[]>([]);
   const [revision, setRevision] = useState(0);
   const [diskId, setDiskId] = useState(''); const [partitionId, setPartitionId] = useState(''); const [operation, setOperation] = useState<DiskRequest['operation']>('resize');
   const [size, setSize] = useState(''); const [extentIndex, setExtentIndex] = useState('0'); const [letter, setLetter] = useState(''); const [filesystem, setFilesystem] = useState<'NTFS' | 'exFAT'>('NTFS'); const [label, setLabel] = useState('');
   const [plan, setPlan] = useState<DiskPlan | null>(null); const [confirmation, setConfirmation] = useState(''); const [now, setNow] = useState(Date.now());
   useEffect(() => { onBusyChange(applying); }, [applying, onBusyChange]);
   const refresh = useCallback(async () => {
-    setLoading(true); setError(null); setPlan(null); setRevision(value => value + 1);
+    setLoading(true); setError(null); setPlan(null); setOperationWarnings([]); setRevision(value => value + 1);
     try { setInventory(await command<DiskInventory>('get_disk_inventory')); }
     catch (e) { setError(errorMessage(e)); } finally { setLoading(false); }
   }, []);
@@ -35,7 +36,7 @@ export default function DiskManager({ onBusyChange }: { onBusyChange: (busy: boo
   const destructive = operation === 'delete' || operation === 'format';
   async function review() {
     if (!disk || !canReview) return;
-    setLoading(true); setError(null); setMessage(null); setPlan(null); setConfirmation('');
+    setLoading(true); setError(null); setMessage(null); setOperationWarnings([]); setPlan(null); setConfirmation('');
     const request: DiskRequest = { disk_id: disk.id, partition_id: operation === 'create' ? null : partition?.id ?? null, operation,
       size_bytes: operation === 'resize' || operation === 'create' ? Math.round(numericSize * MiB) : null,
       offset_bytes: operation === 'create' ? extent?.offset_bytes ?? null : null,
@@ -47,8 +48,8 @@ export default function DiskManager({ onBusyChange }: { onBusyChange: (busy: boo
   }
   async function apply() {
     if (!plan || confirmation !== plan.confirmation_text || now >= plan.expires_at_ms || applying) return;
-    setApplying(true); setError(null); setMessage(null);
-    try { const result = await command<DiskApplyResult>('apply_disk_operation', { planId: plan.plan_id, confirmation }); setInventory(result.inventory); setRevision(value => value + 1); setMessage(result.message); }
+    setApplying(true); setError(null); setMessage(null); setOperationWarnings([]);
+    try { const result = await command<DiskApplyResult>('apply_disk_operation', { planId: plan.plan_id, confirmation }); setInventory(result.inventory); setRevision(value => value + 1); setMessage(result.message); setOperationWarnings(result.warnings ?? []); }
     catch (e) { await refresh(); setError(`${errorMessage(e)} Refresh the disk map before trying another operation. A Windows operation may have already changed the disk.`); }
     finally { setPlan(null); setConfirmation(''); setApplying(false); }
   }
@@ -57,6 +58,7 @@ export default function DiskManager({ onBusyChange }: { onBusyChange: (busy: boo
     {inventory?.notice && <div className="notice" role="status">{inventory.notice}</div>}
     {error && <div className="notice warning" role="alert">{error}</div>}
     {message && <div className="notice" role="status">{message}</div>}
+    {operationWarnings.length > 0 && <div className="notice warning" role="alert"><strong>Windows reported warnings</strong><ul>{operationWarnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul></div>}
     {applying && <div className="notice warning" role="status">Windows is applying your change. Keep SysCtrl open. This operation cannot be cancelled here; wait for the result.</div>}
     {loading && !inventory && <div className="panel empty-state" role="status">Reading physical disks...</div>}
     {inventory?.supported && !inventory.elevated && !demo && <div className="notice warning">Reopen SysCtrl as administrator to manage partitions.</div>}

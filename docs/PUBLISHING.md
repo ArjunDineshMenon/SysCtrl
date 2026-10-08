@@ -6,7 +6,7 @@ The public website is also served at https://arjundineshmenon.github.io/SysCtrl/
 
 1. Keep the application, Cargo, Tauri, lockfile, and website versions aligned. Run the configuration, UI, native, and browser checks.
 2. Push reviewed source to the private build repository. Run **SysCtrl preview release** with a fresh immutable tag matching the new package version and `publish=true`. Never reuse an existing tag or installer filename.
-3. All three native runners and browser tests must pass before private release assets are published. Windows additionally exercises real create/resize/format/delete/letter operations on a newly created disposable VHDX. It never targets a host disk.
+3. All three native runners and browser tests must pass before private release assets are published. Windows additionally exercises real create/resize/rename/scan/optimization/format/delete/letter operations on a newly created disposable VHDX. It never targets a host disk.
 4. Download the release manifest and installers through the authenticated private build service. Verify filenames, versions, byte sizes, and SHA-256 values. Never publish authenticated source-host URLs as download links.
 
 ## Mirror before switching links

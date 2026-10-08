@@ -21,7 +21,7 @@ The size assessment is read-only and queried on demand. Its maximum is bounded b
 
 ## Next milestone: offline engine
 
-The default design permits reboot into a recovery environment when the running Windows volume must move or be copied. The current app contains no boot-scheduling, migration or raw-sector-writing command. Implement those operations as a separate milestone rather than hiding them behind existing resize controls.
+The owner has confirmed support for reboot into a recovery environment when the running Windows volume must move or be copied. The current app contains no boot-scheduling, migration or raw-sector-writing command. Implement those operations as a separate milestone rather than hiding them behind existing resize controls.
 
 1. **Read-only planning:** inventory stable source/target identities, logical/physical sector sizes, GPT layout, firmware mode, filesystem state, encryption and boot dependencies. Explain intervening partitions. Initially restrict migration to a healthy basic GPT Windows installation, a distinct empty SSD, compatible sector sizes and sufficient capacity. A smaller SSD needs filesystem-aware copying and validated size calculations; used bytes alone are insufficient.
 2. **Recovery session:** create and validate bootable recovery media; bind the approved plan to disk identities, layout hashes, expiry and explicit source/destination confirmation. Re-inventory after boot. Refuse a target that became a source/system disk or acquired data. Keep secrets and payment sessions out of recovery media.
