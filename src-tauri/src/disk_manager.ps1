@@ -148,7 +148,7 @@ try {
     }
     switch ($r.operation) {
         'rename' {
-            Storage\Set-Volume -InputObject $nativeVolume -NewFileSystemLabel ([string]$r.label) -Confirm:$false | Out-Null
+            Storage\Set-Volume -InputObject $nativeVolume -NewFileSystemLabel ([string]$r.label) | Out-Null
             $readback = @($nativePartition | Storage\Get-Volume)
             if ($readback.Count -ne 1 -or [string]$readback[0].Path -cne $p.volume_id -or [string]$readback[0].FileSystemLabel -cne [string]$r.label) { throw 'Windows did not confirm the new volume label. Refresh and inspect the result before retrying.' }
             $completionMessage = 'The volume label was changed without formatting and confirmed by Windows.'
