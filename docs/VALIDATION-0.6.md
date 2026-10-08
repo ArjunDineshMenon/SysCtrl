@@ -30,7 +30,7 @@ All four installers were mirrored and anonymously downloaded with matching size 
 
 The final 0.6 website passed all five local browser/accessibility workflows and six asset/account/download-worker tests. Live verification at `https://sysctrl.arjundineshmenon1.chatgpt.site/` passed all 10 pages, the exact intended manifest, all four installer links, the OS chooser, actual Windows installer bytes, source-reference absence, and QR reveal/hide with exact decoded payload at 375 and 1440 pixels. The new disk guide and 0.6 changelog headings were checked live.
 
-The original `/SysCtrl/` website is published through its existing Pages workflow after the verified manifest is pushed; its final live verification is recorded after that deployment finishes.
+The original website was published successfully by Pages workflow `37819721335` from publication commit `5f12fd9`. Its remote download-integrity gate verified the new installer mirror before deployment. Live verification at `https://arjundineshmenon.github.io/SysCtrl/` then passed the same 10-page, exact 0.6 manifest, four-link, OS chooser, real Windows-download hash, new guide/changelog and mobile/desktop QR checks. Both website addresses offer the same four verified 0.6 installers; older immutable objects are preserved.
 
 ## Limits
 

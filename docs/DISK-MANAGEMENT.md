@@ -6,7 +6,7 @@ The Windows basic-disk implementation uses the Windows Storage provider. It pres
 
 | User goal | Current implementation | Limits |
 | --- | --- | --- |
-| Create a partition | Create and format in verified aligned unallocated space | NTFS/exFAT; formatting failure may leave a new partition |
+| Create a partition | Create and format in verified aligned unallocated space | NTFS/exFAT; creation on Windows boot disks requires GPT; formatting failure may leave a new partition |
 | Shrink or grow a partition | NTFS resize within freshly queried Windows bounds | No partition moving; unmovable files may restrict shrinking |
 | Expand Windows | Check the selected Windows volume and prepare its maximum supported size | Requires usable adjacent space on the right; no instant expansion through another partition |
 | Rename a drive | Set its filesystem label and read it back | Eligible NTFS/exFAT volumes; no formatting |
