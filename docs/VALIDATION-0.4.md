@@ -17,9 +17,16 @@ Verified in this workspace on 8 October 2026:
 | Actual Windows donation screenshot | Decodes to the exact original payment-request bytes |
 | Actual public desktop/mobile donation screenshots | Both decode to the exact original payment-request bytes |
 | Public downloads after private-source migration | All four 0.3 installers streamed anonymously and matched SHA-256 and byte counts; actual website Windows-button download also passed |
+| Published 0.4 installers | Windows NSIS, Linux deb/AppImage, and universal macOS DMG built on native runners; all four mirrored public files passed full SHA-256 and byte-count checks without credentials |
+| Packaged Windows privilege manifest | Extracted the actual app executable from the verified installer and parsed its PE manifest resource: requireAdministrator, uiAccess=false |
+| Live 0.4 website | All nine routes, source-link absence, desktop/mobile exact QR payload, OS chooser, and actual Windows-button download SHA-256 passed |
+
+The public 0.4 release is available at https://sysctrl.arjundineshmenon1.chatgpt.site/downloads/. Site version 6 preserves immutable 0.3 downloads and serves 0.4 from first-party object storage. No public source-repository redirect or authentication is required. The old private-source release URLs are intentionally not the distribution endpoint.
 
 The first elevated storage integration run caught a 45-second inventory timeout before creating a VHD or requesting a disk change. Disk browsing now omits global NTFS shrink-limit analysis. An explicit resize preview queries only the selected partition, repeats bounds before application, and shows the range in its review. Encryption queries have a bounded CIM timeout and retain unknown-encryption protection. The embedded storage script travels through a fixed stdin loader to avoid Windows command-line length limits; JSON remains separately parsed data.
 
 No physical disk or GPU settings were changed on the user's PC. The Windows CI test creates its own 512 MiB VHDX, resolves its stable identity, performs operations only on that fixture, compares host-disk layouts, and detaches/removes the fixture afterward. Publication requires that integration test to pass.
+
+The first successful operation run detached its image, but Dismount-DiskImage output polluted the cleanup JSON and left the disposable file on the ephemeral runner. The fixture now suppresses that command output and explicitly asserts removal of its owned directory. A fresh CI run checks the corrected cleanup as well as the same storage operations.
 
 See [QR validation](QR-VALIDATION.md) for exact payload verification, [publishing](PUBLISHING.md) for the immutable mirror sequence, and [release gates](RELEASE-GATES.md) for remaining physical-hardware, clean-install, signing, recovery, soak, and commercial release requirements. This beta does not provide voltage control, manual fan control, partition moving/cloning/recovery, paid entitlements, Stripe integration, or signed updates.

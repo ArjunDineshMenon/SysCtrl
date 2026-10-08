@@ -26,7 +26,7 @@ Overclocking, undervolting, and fan profiles require separate vendor/platform ad
 
 ## Storage Pro
 
-Build a physical-disk/partition model with stable identities and a queued operation preview first. Stage supported create/delete/format/label/drive-letter and shrink/extend operations, then move/split/merge/align/clone and carefully scoped conversions. Boot disk, encrypted/dynamic disk, recovery, and bootable rescue support need separate testing and release gates. File-system support varies across platforms; do not promise every MiniTool operation immediately.
+The Windows beta has stable disk identities, one expiring operation preview, and supported create/delete/format/drive-letter and NTFS shrink/extend operations. Next are non-destructive relabeling, move/split/merge/align/clone, and carefully scoped conversions. Encrypted/dynamic disks, recovery, bootable rescue support, and broader boot-disk operations need separate implementations and release gates. File-system support varies across platforms; do not promise every MiniTool operation immediately.
 
 Use exclusive access, backups, explicit target confirmation, and interruption/power-loss testing. A plan cannot promise general rollback after destructive filesystem changes. Test implementations against disposable disk images/virtual machines before touching user disks.
 
