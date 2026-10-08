@@ -1,10 +1,13 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { validateRelease } from './release-manifest.mjs';
 const product = JSON.parse(readFileSync(new URL('../public/product.json', import.meta.url), 'utf8'));
 const manifestResponse = await fetch(new URL('releases.json', product.website_url), { redirect: 'error', signal: AbortSignal.timeout(60000) });
 if (!manifestResponse.ok) throw new Error(`Published manifest unavailable (${manifestResponse.status})`);
 const manifest = await manifestResponse.json();
+const intendedManifest = JSON.parse(readFileSync(new URL('../public/releases.json', import.meta.url), 'utf8'));
+if (!isDeepStrictEqual(manifest, intendedManifest)) throw new Error('The live release differs from the intended manifest; publish the verified installer mirror and Site before updating the other website.');
 validateRelease(manifest, product.download_base_url);
 if (manifest.notes_url !== new URL('changelog/', product.website_url).href) throw new Error('Manifest release notes must use the product website');
 for (const asset of [...manifest.downloads].sort((a, b) => a.size_bytes - b.size_bytes)) {
