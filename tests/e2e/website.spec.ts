@@ -72,7 +72,7 @@ test('the operating system and architecture chooser only offers published artifa
   }
   const [major, minor] = release.version.split('.').map(Number);
   await expect(page.getByText(major > 0 || minor >= 4
-    ? 'Windows includes supported NVIDIA clock and power controls, plus reviewed partition operations. Undervolting, fan writes, cloning, and recovery are still in development.'
+    ? 'Windows includes supported NVIDIA power/clocks, compatible AMD voltage tuning, five draft profiles, and reviewed partitions. Linux adds supported NVIDIA controls. Fan writes, NVIDIA voltage curves, cloning, and recovery remain unavailable.'
     : 'Overclocking, undervolting, fan writes, and partition changes are not included in these builds. Core monitoring is free.')).toBeVisible();
 });
 
