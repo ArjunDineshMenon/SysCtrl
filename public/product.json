@@ -3,6 +3,8 @@
   "website_url": "https://sysctrl.arjundineshmenon1.chatgpt.site/",
   "download_base_url": "https://sysctrl.arjundineshmenon1.chatgpt.site/installers",
   "donations": [],
-  "donation_qr": null,
+  "donation_qr": {
+    "image_path": "/donations/upi-donation.png"
+  },
   "updates_configured": false
 }

@@ -10,7 +10,10 @@ if (!response.ok) throw new Error(`Release lookup failed (${response.status}); k
 const releases = await response.json();
 const release = releases.filter(r => !r.draft && r.assets.some(a => a.name === 'releases.json')).sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at))[0];
 if (!release) { console.log('No public installer release yet; download choices remain unavailable'); process.exit(0); }
-const result = await fetch(release.assets.find(a => a.name === 'releases.json').browser_download_url);
+const manifestAsset = release.assets.find(a => a.name === 'releases.json');
+const result = await fetch(manifestAsset.url, {
+  headers: { Accept: 'application/octet-stream', ...(process.env.GH_TOKEN ? { Authorization: `Bearer ${process.env.GH_TOKEN}` } : {}) },
+});
 if (!result.ok) throw new Error(`Release manifest download failed (${result.status})`);
 const manifest = await result.json();
 validateRelease(manifest, repositoryUrl);

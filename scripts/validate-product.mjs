@@ -1,5 +1,6 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { validateRelease } from './release-manifest.mjs';
+import { verifyDonationQr } from './verify-donation-qr.mjs';
 const product = JSON.parse(readFileSync(new URL('../public/product.json', import.meta.url)));
 const release = JSON.parse(readFileSync(new URL('../public/releases.json', import.meta.url)));
 function https(value) { try { return typeof value === 'string' && new URL(value).protocol === 'https:'; } catch { return false; } }
@@ -22,3 +23,4 @@ const versions = [JSON.parse(readFileSync(new URL('../package.json', import.meta
   readFileSync(new URL('../src-tauri/Cargo.toml', import.meta.url), 'utf8').match(/^version = "([^"]+)"/m)?.[1]];
 if (new Set(versions).size !== 1) throw new Error('Application versions must match');
 console.log('Product configuration and application versions verified');
+verifyDonationQr();
