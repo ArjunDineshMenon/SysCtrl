@@ -5,6 +5,7 @@ import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart';
 import { check } from '@tauri-apps/plugin-updater';
 import type { Capabilities, Settings as AppSettings } from '../types';
 import { download } from '../format';
+import { version } from '../../package.json';
 interface Props { settings: AppSettings; capabilities: Capabilities | null; onSaved: (s: AppSettings) => void; onMessage: (message: string) => void; refreshCapabilities: () => void }
 function Settings({ settings, capabilities, onSaved, onMessage, refreshCapabilities }: Props) {
   const [draft, setDraft] = useState(settings); const [saving, setSaving] = useState(false); const [error, setError] = useState<string | null>(null);
@@ -41,7 +42,7 @@ function Settings({ settings, capabilities, onSaved, onMessage, refreshCapabilit
       <div className="setting-row"><div><label htmlFor="port"><strong>Port</strong></label><p>Current status: {capabilities?.metrics_status || 'Unavailable'}</p></div><input id="port" type="number" min={1024} max={65535} value={draft.metrics_port} onChange={e => setDraft({ ...draft, metrics_port: Number(e.target.value) })} /></div>
     </div></details>
     <div className="save-row"><span className="muted">{dirty ? 'You have unsaved changes' : 'Preferences are saved locally'}</span><button className="button primary" disabled={saving || !dirty} onClick={() => void save()}>{saving ? 'Saving…' : 'Save settings'}</button></div>
-    <section className="panel settings-panel"><div className="panel-heading"><h2>Updates & diagnostics</h2><span className="muted">Version 0.4.0</span></div>
+    <section className="panel settings-panel"><div className="panel-heading"><h2>Updates & diagnostics</h2><span className="muted">Version {version}</span></div>
       <div className="setting-row"><div><strong>Software updates</strong><p>{capabilities?.updates_configured ? 'Signed updates. You choose when to install.' : 'Automatic updates are unavailable in this preview. Visit the website for new versions.'}</p></div>{capabilities?.updates_configured ? <button className="button secondary" disabled={!desktop || updating} onClick={() => void update()}><RefreshCw size={15} />{updating ? 'Checking…' : 'Check for updates'}</button> : <button className="button secondary" onClick={() => { void command('open_support', { destination: 'releases' }).catch(e => setError(errorMessage(e))); }}>What’s new <ExternalLink size={14} /></button>}</div>
       <div className="setting-row"><div><strong>Diagnostic report</strong><p>Review a redacted report before exporting. No hostname, paths, process names, or hardware IDs.</p></div><button className="button secondary" disabled={reportBusy} onClick={() => void previewReport()}><Download size={15} />Preview report</button></div>
       {report !== null && <div className="diagnostic-preview"><pre>{JSON.stringify(report, null, 2)}</pre><button className="button secondary" onClick={() => { void download('sysctrl-diagnostics.json', JSON.stringify(report, null, 2)).catch(e => setError(errorMessage(e))); }}>Download reviewed report</button></div>}

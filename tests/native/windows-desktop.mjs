@@ -41,8 +41,11 @@ try {
   const tuning = await invoke('get_tuning_status');
   expect(tuning.platform).toBe('windows'); expect(tuning.available).toBe(tuning.devices.length > 0);
   for (const device of tuning.devices) {
-    expect(device.device_id).toMatch(/^GPU-[a-f0-9-]+$/i);
-    expect(device.voltage_control).toBe(false); expect(device.fan_control).toBe(false);
+    expect(device.device_id).toMatch(/^(GPU-[a-f0-9-]+|AMD-[a-f0-9]+)$/i);
+    expect(device.voltage_control).toBe(!!device.voltage); expect(device.fan_control).toBe(false);
+    for (const range of [device.voltage, device.graphics_target].filter(Boolean)) {
+      expect(Number.isInteger(range.current)).toBe(true); expect(range.min).toBeLessThanOrEqual(range.max); expect(range.step).toBeGreaterThan(0);
+    }
     for (const range of [device.graphics_offset, device.memory_offset].filter(Boolean)) {
       expect(Number.isFinite(range.current_mhz)).toBe(true); expect(range.min_mhz).toBeLessThanOrEqual(range.max_mhz);
     }

@@ -4,6 +4,7 @@ import { command, demo, errorMessage } from './bridge';
 import { useMonitor } from './useMonitor';
 import { defaultSettings, type Settings, type Capabilities, type Specs } from './types';
 import Overview from './components/Overview';
+import { version } from '../package.json';
 const Activity = lazy(() => import('./components/Activity'));
 const Storage = lazy(() => import('./components/Storage'));
 const Tuning = lazy(() => import('./components/Tuning'));
@@ -53,7 +54,7 @@ function Shell() {
     <a href="#main-content" className="skip-link">Skip to content</a>
     <aside className="sidebar"><a href="#home" className="brand" aria-label="SysCtrl home" aria-disabled={diskBusy || tuningBusy} onClick={e => { e.preventDefault(); if (!diskBusy && !tuningBusy) setPage('home'); }}><span className="brand-mark"><ActivityIcon size={22} /></span><span>SysCtrl<small>A clearer view</small></span></a>
       <span className="nav-label">YOUR COMPUTER</span><nav aria-label="Main navigation">{navigation.map(n => <button key={n.id} disabled={(diskBusy && n.id !== 'storage') || (tuningBusy && n.id !== 'tuning')} aria-label={n.label} title={n.label} className={`nav-item ${n.id === 'support' ? 'support-nav' : ''} ${page === n.id ? 'active' : ''}`} aria-current={page === n.id ? 'page' : undefined} onClick={() => setPage(n.id)}><n.icon size={18} /><span>{n.label}</span>{page === n.id && <span className="nav-indicator" />}</button>)}</nav>
-      <div className="sidebar-bottom"><div className="sidebar-version"><span className="tiny-dot" />On your device<span>v0.5.0</span></div></div>
+      <div className="sidebar-bottom"><div className="sidebar-version"><span className="tiny-dot" />On your device<span>v{version}</span></div></div>
     </aside>
     <div className="main-shell"><header className="topbar"><div><span className="muted">Your computer</span><ChevronRight size={13} /><strong>{nav.label}</strong></div><div className="topbar-right"><span className={`live-status ${!snapshot || error ? 'offline' : ''}`}><span className="tiny-dot" />{preview ? 'Demo preview' : snapshot && !error ? 'Live readings' : 'Waiting for readings'}</span><button className="icon-button" aria-label="Report an issue" onClick={() => { void command('open_support', { destination: 'support' }).catch(e => setMessage(errorMessage(e))); }}><CircleHelp size={19} /></button></div></header>
       <main id="main-content" tabIndex={-1} className="main-content"><div className="page-heading"><div><h1>{nav.title}</h1><p>{nav.subtitle}</p></div></div>

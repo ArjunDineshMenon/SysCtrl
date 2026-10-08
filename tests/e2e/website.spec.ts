@@ -12,6 +12,15 @@ const product = JSON.parse(readFileSync(new URL('../../public/product.json', imp
 };
 const routes = ['', 'downloads/', 'donate/', 'docs/', 'roadmap/', 'changelog/', 'privacy/', 'terms/', 'support/', 'pro/'];
 
+test('Pro pricing stays visible while missing account configuration cannot request payment', async ({page}) => {
+  await page.route('**/api/pro/config',route=>route.fulfill({json:{sign_in_available:false,checkout_available:false}}));
+  await page.goto('pro/');
+  await expect(page.getByText('Google sign-in is being set up.',{exact:false})).toBeVisible();
+  await expect(page.getByRole('link',{name:'Continue with Google'})).toBeHidden();
+  await expect(page.getByRole('button',{name:'Stripe checkout coming soon'})).toBeDisabled();
+  await expect(page.getByText('US$0.50',{exact:true})).toBeVisible(); await expect(page.getByText('₹49',{exact:true})).toBeVisible();
+});
+
 test('every page loads accessibly without public source links', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
