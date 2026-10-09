@@ -17,10 +17,14 @@ try {
     expect(response.status()).toBe(200);
     expect(await page.locator('a[href*="github"]').count()).toBe(0);
     expect(await page.locator('body').innerText()).not.toMatch(/github|git clone/i);
-    const [major, minor] = expectedRelease.version.split('.').map(Number);
+    const [major, minor, patch] = expectedRelease.version.split('.').map(Number);
     if (major > 0 || minor >= 6) {
       if (route === 'docs/') await expect(page.getByRole('heading', {name:'Manage a Windows drive', exact:true})).toBeVisible();
       if (route === 'changelog/') await expect(page.getByRole('heading', {name:'New in 0.6: clearer Windows disk management', exact:true})).toBeVisible();
+    }
+    if (major > 0 || minor > 6 || minor === 6 && patch >= 1) {
+      if (route === 'docs/') await expect(page.getByRole('heading', {name:'Resize with the partition popup', exact:true})).toBeVisible();
+      if (route === 'changelog/') await expect(page.getByRole('heading', {name:'New in 0.6.1: a visual partition editor', exact:true})).toBeVisible();
     }
   }
   const screenshotDirectory = `.tools/live-site/${new URL(origin).hostname}`;

@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "channel": "beta",
-  "version": "0.6.0",
-  "published_at": "2026-10-08T17:43:13.482Z",
+  "version": "0.6.1",
+  "published_at": "2026-10-09T06:20:55.782Z",
   "notes_url": "https://sysctrl.arjundineshmenon1.chatgpt.site/changelog/",
   "downloads": [
     {
@@ -10,8 +10,8 @@
       "arch": "x86_64",
       "format": "AppImage",
       "minimum_os": "Linux x86_64 with glibc 2.39 or newer (Ubuntu 24.04+) and FUSE",
-      "url": "https://sysctrl.arjundineshmenon1.chatgpt.site/installers/SysCtrl_0.6.0_amd64.AppImage",
-      "sha256": "2a5421ca4c4dce77c8e8cf325ca3b30f7520744db3e10202f5ac8e3842933802",
+      "url": "https://sysctrl.arjundineshmenon1.chatgpt.site/installers/SysCtrl_0.6.1_amd64.AppImage",
+      "sha256": "260df30b4b301ff814254333d28be1f0059adf7c06bf6f002d509716925ac2a8",
       "size_bytes": 86407672
     },
     {
@@ -19,27 +19,27 @@
       "arch": "x86_64",
       "format": "deb",
       "minimum_os": "Ubuntu 24.04 / Debian 13 or newer; WebKitGTK 4.1",
-      "url": "https://sysctrl.arjundineshmenon1.chatgpt.site/installers/SysCtrl_0.6.0_amd64.deb",
-      "sha256": "d1c733882c7bc78226d950b63b28e3057ceea44e2173987cc76fa1e4a3d1f09e",
-      "size_bytes": 8068848
+      "url": "https://sysctrl.arjundineshmenon1.chatgpt.site/installers/SysCtrl_0.6.1_amd64.deb",
+      "sha256": "1aef828b7d3329f012cf8d798eb1f7cd30c2085403aef49d74bc9f3818a359c3",
+      "size_bytes": 8074688
     },
     {
       "platform": "macos",
       "arch": "universal",
       "format": "dmg",
       "minimum_os": "macOS 11 or newer; unsigned experimental build",
-      "url": "https://sysctrl.arjundineshmenon1.chatgpt.site/installers/SysCtrl_0.6.0_universal.dmg",
-      "sha256": "c3c714db6b5e16052d04a8483b2bcdeaf4e936d43ca18136906dce481ea538e4",
-      "size_bytes": 12677717
+      "url": "https://sysctrl.arjundineshmenon1.chatgpt.site/installers/SysCtrl_0.6.1_universal.dmg",
+      "sha256": "9dd8479f76f373276f57904c0e36b2b21ffb6b617ac8ab261975a8f2816837d2",
+      "size_bytes": 12689302
     },
     {
       "platform": "windows",
       "arch": "x86_64",
       "format": "exe",
       "minimum_os": "Windows 10 (64-bit) or newer, with WebView2",
-      "url": "https://sysctrl.arjundineshmenon1.chatgpt.site/installers/SysCtrl_0.6.0_x64-setup.exe",
-      "sha256": "60d7be1d894368ebecfd3b6e24d5186e23073e213b1c35c911f1d63a7e1f3ee8",
-      "size_bytes": 4646451
+      "url": "https://sysctrl.arjundineshmenon1.chatgpt.site/installers/SysCtrl_0.6.1_x64-setup.exe",
+      "sha256": "e3ae81b73e70608140f285d9a5b791ff385bac4d1547eea35d6e5f21f251f0f9",
+      "size_bytes": 4652465
     }
   ]
 }
