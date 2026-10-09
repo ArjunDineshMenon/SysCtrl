@@ -19,6 +19,22 @@ EFI, recovery and reserved partitions remain protected. Encrypted or unknown-enc
 
 The size assessment is read-only and queried on demand. Its maximum is bounded by both the Windows provider and the next partition/disk boundary. It distinguishes free bytes inside a filesystem from unallocated extents. Selecting its recommended size only changes the form; a new preview and confirmation are still required. Selection changes and refreshes discard prior results.
 
+## Interactive partition editor
+
+Selecting a partition opens a modal editor. It queries the native Windows resize limits, then enables draggable edges, a whole-MiB size slider, and a numeric size field. The preview shows partition size and unallocated space before and after it. Arrow keys change an edge by 1 MiB; Shift changes it by 1 GiB. Cancel/Escape discards the proposal and returns focus to the selected segment. Background controls remain inaccessible until the popup closes.
+
+Right-edge NTFS resizing is executable through the existing backend. The popup prepares an immutable review; it does not bypass typed confirmation, expiry, fresh disk checks, or protected-volume validation. After a successful shrink, Windows inventory supplies the new unallocated extent. Selecting it opens the creation popup with name, size, free drive letter and NTFS/exFAT selection. The default letter avoids letters already reported on all physical disks. Creation remains a separately reviewed operation; a shrink is not rolled back if later creation fails.
+
+Unallocated space also offers an extension route. An adjacent right-hand gap queries fresh Windows limits before reviewing an extension. The suggestion is capped by the provider, not merely the gap's apparent size. Unsupported or changed assessments do not authorize a write.
+
+**Left-edge resizing and moving are explicitly non-executable recovery previews.** The UI displays them to explain the geometry, with Review disabled whenever the starting offset changes. No recovery job, reboot or relocation is submitted. The existing native request validator continues refusing offsets for resize operations.
+
+For a nonadjacent gap, the layout explanation shifts each intervening partition into the gap, beginning nearest the gap. Moving a gap left means shifting these partitions right; moving it right means shifting them left. The target may then extend into the resulting adjacent gap. Left-side extension additionally relocates the target itself. Protected intervening partitions remain visible in the explanation and are never proposed for deletion. Ambiguous identities, overlaps, out-of-disk geometry and routes with additional intervening gaps are rejected rather than described as a simple move. This planner is geometry only, not an executable authorization.
+
+Research references: [MiniTool Move/Resize](https://www.partitionwizard.com/help/resize-partition.html) describes edge dragging, moving the whole block, numeric sizes and reviewing before Apply. [AOMEI Resize Partition](https://www.diskpart.com/help/resize-partition.html) distinguishes adjacent space from moves, supports either edge in its own engine, and describes recovery-mode cases. [AOMEI Move Partition](https://www.diskpart.com/help/move-partition.html) describes moving intervening partitions to bring space next to the target. These products use their own relocation engines; Windows Storage `Resize-Partition` cannot supply that behavior by changing a partition's size alone.
+
+Acceptance for the editor includes mouse dragging, keyboard edges, cancellation and focus restoration, narrow windows, stale asynchronous responses, exact create/resize requests, and protected nonadjacent route explanations. Geometry tests include overlapping move proposals and reverse ordering from a left-hand gap. These tests do not validate data copying or recoverability because that engine remains unimplemented.
+
 ## Next milestone: offline engine
 
 The owner has confirmed support for reboot into a recovery environment when the running Windows volume must move or be copied. The current app contains no boot-scheduling, migration or raw-sector-writing command. Implement those operations as a separate milestone rather than hiding them behind existing resize controls.

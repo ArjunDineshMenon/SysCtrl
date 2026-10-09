@@ -76,7 +76,7 @@ const inventory: DiskInventory = {
   supported: true, elevated: true, notice: 'UI test fixture; no physical disk is connected.',
   disks: [{ id: 'ui-test-disk', number: 3, name: 'UI test virtual disk', serial: null, partition_style: 'GPT', bus_type: 'File Backed Virtual', size_bytes: 1024 * MiB, largest_free_extent: 423 * MiB, is_boot: false, is_system: false, is_read_only: false, is_offline: false, is_clustered: false, status: 'Online', readonly_reason: null,
     partitions: [{ id: 'ui-test-partition', number: 1, offset_bytes: MiB, size_bytes: 600 * MiB, drive_letter: 'D', label: 'UI test data', filesystem: 'NTFS', free_bytes: 400 * MiB, volume_id: 'ui-test-volume', gpt_type: 'ebd0a0a2-b9e5-4433-87c0-68b6b72699c7', mbr_type: 0, is_boot: false, is_system: false, is_hidden: false, is_read_only: false, is_offline: false, is_active: false, health_status: 'Healthy', encryption_status: 'FullyDecrypted', is_data: true, min_size_bytes: 200 * MiB, max_size_bytes: 1023 * MiB, readonly_reason: null }],
-    unallocated_ranges: [{ offset_bytes: 601 * MiB, size_bytes: 423 * MiB }] }],
+    unallocated_ranges: [{ offset_bytes: 601 * MiB, size_bytes: 422 * MiB }] }],
 };
 const tuningDevice: GpuTuningDevice = {
   device_id: 'ui-test-gpu', name: 'UI test NVIDIA GPU', power: { current_mw: 100000, default_mw: 100000, min_mw: 50000, max_mw: 150000 },
@@ -91,7 +91,7 @@ interface NativeUiMock {
 }
 type MockWindow = Window & typeof globalThis & { __SYSCTRL_UI_TEST__: NativeUiMock };
 
-async function mockNative(page: Page, options: { holdDisk?: boolean; holdTuning?: boolean; amd?: boolean; holdResize?: boolean; blockedExpansion?: boolean; diskWarnings?: string[] } = {}) {
+async function mockNative(page: Page, options: { holdDisk?: boolean; holdTuning?: boolean; amd?: boolean; holdResize?: boolean; blockedExpansion?: boolean; routeFixture?: boolean; diskWarnings?: string[] } = {}) {
   await page.addInitScript(({ inventory, tuningDevice, snapshot, specs, settings, options }) => {
     const state: NativeUiMock = { calls: [], holdDisk: !!options.holdDisk, holdTuning: !!options.holdTuning, diskError: null, tuningError: null };
     const target = window as MockWindow & { isTauri: boolean; __TAURI_INTERNALS__: unknown; __TAURI_EVENT_PLUGIN_INTERNALS__: unknown };
@@ -99,6 +99,10 @@ async function mockNative(page: Page, options: { holdDisk?: boolean; holdTuning?
     let nextCallback = 1; let nextPlan = 40;
     const callbacks = new Map<number, (event: unknown) => void>(); const timers = new Map<number, ReturnType<typeof setInterval>>();
     const clone = <T,>(value: T): T => structuredClone(value);
+    if (options.routeFixture) {
+      const first = inventory.disks[0].partitions[0]; first.size_bytes = 500 * 1048576;
+      inventory.disks[0].partitions.push({ ...clone(first), id: 'ui-test-recovery', number: 2, offset_bytes: 501 * 1048576, size_bytes: 100 * 1048576, drive_letter: null, label: 'Recovery', is_data: false, is_hidden: true, readonly_reason: 'Recovery partition', min_size_bytes: null, max_size_bytes: null });
+    }
     const tuning = { platform: 'windows', available: true, message: 'UI test fixture; no graphics driver is connected.', driver_version: 'UI test', devices: [tuningDevice] };
     if(options.amd) Object.assign(tuning.devices[0], {device_id:'AMD-504349',name:'UI test AMD GPU',power:null,graphics_offset:null,memory_offset:null,graphics_lock_mhz:[],memory_lock_mhz:[],voltage_control:true,voltage:{current:1000,min:800,max:1200,step:10},graphics_target:{current:2000,min:1000,max:2500,step:1}});
     const currentSnapshot = () => ({ ...clone(snapshot), timestamp_ms: Date.now(), demo: false });
@@ -320,8 +324,10 @@ test('volume rename does not request formatting and map segments select their ta
   await mockNative(page); await diskTools(page);
   await page.getByRole('group', { name: 'Disk 3 partition map', exact: true }).getByRole('button', { name: /Unallocated/ }).click();
   await expect(page.getByLabel('Disk operation', { exact: true })).toHaveValue('create');
+  await page.getByRole('button', { name: 'Close partition editor', exact: true }).click();
   await page.getByRole('group', { name: 'Disk 3 partition map', exact: true }).getByRole('button', { name: /UI test data/ }).click();
   await expect(page.getByLabel('Disk operation', { exact: true })).toHaveValue('resize');
+  await page.getByRole('button', { name: 'Close partition editor', exact: true }).click();
   await page.getByLabel('Disk operation', { exact: true }).selectOption('rename');
   await page.getByLabel('New volume label', { exact: true }).fill('My files');
   await expect(page.getByLabel('Filesystem', { exact: true })).toHaveCount(0);
@@ -342,4 +348,107 @@ test('Windows maintenance warnings are visible and do not trigger an automatic r
   await expect(page.getByRole('alert')).toContainText('Windows reported warnings');
   await expect(page.getByRole('alert')).toContainText('This media does not support the requested maintenance.');
   expect(await writeCalls(page, 'apply_disk_operation')).toHaveLength(1);
+});
+
+
+test('partition popup resizes with keyboard edges and reviews without writing', async ({ page }) => {
+  await mockNative(page); await diskTools(page);
+  const segment = page.getByRole('group', { name: 'Disk 3 partition map', exact: true }).getByRole('button', { name: /UI test data/ });
+  await segment.click();
+  const dialog = page.getByRole('dialog'); await expect(dialog).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Close partition editor' })).toBeFocused();
+  const right = dialog.getByRole('slider', { name: 'Right partition edge', exact: true });
+  await expect(right).toBeEnabled(); await right.focus(); await right.press('ArrowLeft');
+  await expect(dialog.getByLabel('Popup partition size (MiB)', { exact: true })).toHaveValue('599');
+  await expect(dialog.getByText('After applying, the freed space appears to the right.', { exact: false })).toBeVisible();
+  expect(await writeCalls(page, 'preview_disk_operation')).toHaveLength(0); expect(await writeCalls(page, 'apply_disk_operation')).toHaveLength(0);
+  await dialog.getByRole('button', { name: 'Review resize', exact: true }).click();
+  await expect(dialog).toHaveCount(0); await expect(page.getByRole('heading', { name: 'Review your change' })).toBeFocused();
+  expect((await writeCalls(page, 'preview_disk_operation'))[0].args.request).toEqual({ disk_id: 'ui-test-disk', partition_id: 'ui-test-partition', operation: 'resize', size_bytes: 599 * MiB, offset_bytes: null, drive_letter: null, filesystem: null, label: null });
+  await expect(page.getByRole('button', { name: 'Apply disk change', exact: true })).toBeDisabled();
+});
+
+test('left edge and whole-partition moves remain explicit non-writing recovery previews', async ({ page }) => {
+  await mockNative(page); await diskTools(page);
+  const segment = page.getByRole('group', { name: 'Disk 3 partition map', exact: true }).getByRole('button', { name: /UI test data/ });
+  await segment.click(); const dialog = page.getByRole('dialog');
+  const left = dialog.getByRole('slider', { name: 'Left partition edge', exact: true }); await expect(left).toBeEnabled(); await left.focus(); await left.press('ArrowRight');
+  await expect(dialog.getByText('Recovery preview only', { exact: true })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Review resize' })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Reset proposal' }).click();
+  await dialog.getByRole('button', { name: 'Preview moving partition' }).focus(); await dialog.getByRole('button', { name: 'Preview moving partition' }).press('ArrowRight');
+  await expect(dialog.getByRole('button', { name: 'Review resize' })).toBeDisabled();
+  await expect(dialog.getByText('Recovery preview only', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape'); await expect(dialog).toHaveCount(0); await expect(segment).toBeFocused();
+  expect(await writeCalls(page, 'preview_disk_operation')).toHaveLength(0); expect(await writeCalls(page, 'apply_disk_operation')).toHaveLength(0);
+});
+
+test('unallocated popup creates a named drive with an explicit confirmed review', async ({ page }) => {
+  await mockNative(page); await diskTools(page);
+  await page.getByRole('group', { name: 'Disk 3 partition map', exact: true }).getByRole('button', { name: /Unallocated/ }).click();
+  const dialog = page.getByRole('dialog'); await dialog.getByLabel('New drive name').fill('Documents');
+  await dialog.getByLabel('New drive size (MiB)', { exact: true }).fill('256');
+  await dialog.getByLabel('Popup drive letter').selectOption('E'); await dialog.getByLabel('Popup filesystem').selectOption('exFAT');
+  await dialog.getByLabel('New drive name').fill('Documents');
+  await dialog.getByRole('button', { name: 'Review new drive', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Review your change' })).toBeVisible();
+  expect((await writeCalls(page, 'preview_disk_operation'))[0].args.request).toEqual({ disk_id: 'ui-test-disk', partition_id: null, operation: 'create', size_bytes: 256 * MiB, offset_bytes: 601 * MiB, drive_letter: 'E', filesystem: 'exFAT', label: 'Documents' });
+  expect(await writeCalls(page, 'apply_disk_operation')).toHaveLength(0);
+});
+
+test('unallocated extension queries native bounds before reviewing', async ({ page }) => {
+  await mockNative(page); await diskTools(page);
+  await page.getByRole('group', { name: 'Disk 3 partition map', exact: true }).getByRole('button', { name: /Unallocated/ }).click();
+  const dialog = page.getByRole('dialog'); await dialog.getByRole('button', { name: 'Extend another drive' }).click();
+  await expect(dialog.getByRole('heading', { name: 'Space is already adjacent on the right' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Review extension', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Review your change' })).toBeVisible();
+  expect(await writeCalls(page, 'inspect_disk_resize')).toHaveLength(1);
+  expect((await writeCalls(page, 'preview_disk_operation'))[0].args.request).toMatchObject({ operation: 'resize', size_bytes: 1022 * MiB });
+  expect(await writeCalls(page, 'apply_disk_operation')).toHaveLength(0);
+});
+
+test('partition popup stays accessible and contains focus at narrow widths', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 900 }); await mockNative(page); await diskTools(page);
+  await page.getByRole('group', { name: 'Disk 3 partition map', exact: true }).getByRole('button', { name: /UI test data/ }).click();
+  const dialog = page.getByRole('dialog'); await expect(dialog.getByRole('slider', { name: 'Right partition edge', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'Close partition editor' }).press('Shift+Tab');
+  expect(await page.evaluate(() => document.querySelector('dialog')?.contains(document.activeElement))).toBe(true);
+  const result = await new AxeBuilder({ page }).analyze(); expect(result.violations.filter(v => ['serious','critical'].includes(v.impact || ''))).toEqual([]);
+  await page.setViewportSize({ width: 375, height: 740 });
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.screenshot({ path: '.tools/partition-popup-mobile.png' });
+});
+
+
+test('nonadjacent space explains protected partition moves without offering a write', async ({ page }) => {
+  await mockNative(page, { routeFixture: true }); await diskTools(page);
+  await page.getByRole('group', { name: 'Disk 3 partition map', exact: true }).getByRole('button', { name: /Unallocated/ }).click();
+  const dialog = page.getByRole('dialog'); await dialog.getByRole('button', { name: 'Extend another drive' }).click();
+  await expect(dialog.getByRole('heading', { name: 'How this space would reach the drive' })).toBeVisible();
+  await expect(dialog.getByRole('listitem')).toContainText('Move Recovery right by 422.0 MiB.');
+  await expect(dialog.getByText('Recovery partition; requires separate recovery support.', { exact: false })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Review extension' })).toHaveCount(0);
+  expect(await writeCalls(page, 'preview_disk_operation')).toHaveLength(0); expect(await writeCalls(page, 'apply_disk_operation')).toHaveLength(0);
+});
+
+test('pointer edge dragging changes the proposal and cancelling discards it', async ({ page }) => {
+  await mockNative(page); await diskTools(page);
+  const segment = page.getByRole('group', { name: 'Disk 3 partition map', exact: true }).getByRole('button', { name: /UI test data/ }); await segment.click();
+  const dialog = page.getByRole('dialog'); const handle = dialog.getByRole('slider', { name: 'Right partition edge', exact: true }); await expect(handle).toBeEnabled();
+  const box = (await handle.boundingBox())!; await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await page.mouse.move(box.x - 70, box.y + box.height / 2, { steps: 8 }); await page.mouse.up();
+  const size = Number(await dialog.getByLabel('Popup partition size (MiB)', { exact: true }).inputValue()); expect(size).toBeLessThan(600); expect(size).toBeGreaterThanOrEqual(200);
+  await page.screenshot({ path: '.tools/partition-popup-desktop.png' });
+  await dialog.getByRole('button', { name: 'Close partition editor' }).click(); await segment.click();
+  await expect(page.getByRole('dialog').getByLabel('Popup partition size (MiB)', { exact: true })).toHaveValue('600');
+  expect(await writeCalls(page, 'preview_disk_operation')).toHaveLength(0); expect(await writeCalls(page, 'apply_disk_operation')).toHaveLength(0);
+});
+
+test('closing a popup discards a delayed resize assessment', async ({ page }) => {
+  await mockNative(page, { holdResize: true }); await diskTools(page);
+  await page.getByRole('group', { name: 'Disk 3 partition map', exact: true }).getByRole('button', { name: /UI test data/ }).click();
+  const dialog = page.getByRole('dialog'); await expect(dialog.getByText('Checking Windows resize limits…', { exact: true })).toBeVisible();
+  await expect(dialog.getByRole('slider', { name: 'Right partition edge', exact: true })).toBeDisabled();
+  await page.keyboard.press('Escape'); await page.evaluate(() => (window as MockWindow).__SYSCTRL_UI_TEST__.finishResize!());
+  await expect(dialog).toHaveCount(0); expect(await writeCalls(page, 'preview_disk_operation')).toHaveLength(0);
 });

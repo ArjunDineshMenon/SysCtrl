@@ -72,8 +72,8 @@ test('the operating system and architecture chooser only offers published artifa
   }
   const [major, minor] = release.version.split('.').map(Number);
   if (major > 0 || minor >= 6) {
-    await expect(page.getByText(/Windows adds guided partition expansion checks/)).toBeVisible();
-    await expect(page.getByText(/Partition moving and OS-to-SSD migration are not available yet/)).toBeVisible();
+    await expect(page.getByText(/Windows adds (guided partition expansion checks|a popup partition editor)/)).toBeVisible();
+    await expect(page.getByText(/Partition moving and OS-to-SSD migration are not available yet|Moving partitions and left-side resizing are recovery previews only/)).toBeVisible();
   } else {
     await expect(page.getByText(major > 0 || minor >= 4
       ? 'Windows includes supported NVIDIA power/clocks, compatible AMD voltage tuning, five draft profiles, and reviewed partitions. Linux adds supported NVIDIA controls. Fan writes, NVIDIA voltage curves, cloning, and recovery remain unavailable.'

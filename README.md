@@ -2,7 +2,7 @@
 
 A readable, private desktop system monitor built with Tauri 2, Rust, React, and TypeScript.
 
-**Public beta, version 0.6.0.** Windows is the primary beta target. Linux and macOS builds are experimental; sensor coverage depends on the operating system, hardware, and installed drivers. Installers are currently unsigned, and macOS builds are not notarized.
+**Public beta, version 0.6.1.** Windows is the primary beta target. Linux and macOS builds are experimental; sensor coverage depends on the operating system, hardware, and installed drivers. Installers are currently unsigned, and macOS builds are not notarized.
 
 Visit [SysCtrl](https://sysctrl.arjundineshmenon1.chatgpt.site/) for public downloads, release notes, and support. Installers are mirrored independently of the private source repository, with OS/architecture requirements and SHA-256 checksums.
 
@@ -12,7 +12,7 @@ Visit [SysCtrl](https://sysctrl.arjundineshmenon1.chatgpt.site/) for public down
 - Activity: searchable/sortable apps, confirmation before ending eligible tasks, bounded one-hour session history, exports, and persistent local alerts with sustained crossings and cooldowns. Task termination stays within your user permissions; Windows ends the process and Unix sends TERM.
 - Storage: mounted volume capacity/activity and a cancellable, read-only native folder space analyzer. Largest files/folders are bounded; no cleanup or partition writes happen automatically.
 - Tuning Pro preview: supported NVIDIA power/clocks on Windows and Linux; AMD voltage targets/offsets and maximum core frequency on compatible Windows ADLX drivers; bounded sliders, review, readback, and five per-GPU local draft profiles. NVIDIA voltage curves and manual fans remain unavailable. Linux writes require an already privileged process; a dedicated helper is pending.
-- Storage tools: Windows selectable disk maps, guided NTFS size checks, reviewed resize and creation, non-formatting rename, drive optimization, online filesystem scans, data-volume format/delete, and drive-letter changes. Nonadjacent relocation and Windows migration remain unavailable. Typed confirmation, identity checks, protection gates, and a disposable-VHD integration test.
+- Storage tools: Windows selectable disk maps, popup resizing with draggable edges, unallocated-space creation and extension forms, guided NTFS size checks, reviewed resize and creation, non-formatting rename, drive optimization, online filesystem scans, data-volume format/delete, and drive-letter changes. Nonadjacent relocation and Windows migration remain unavailable. Typed confirmation, identity checks, protection gates, and a disposable-VHD integration test.
 - Support: first-party support links and the owner-provided, verified donation QR, revealed on demand.
 - Settings: light/dark/system themes, opt-in startup and close-to-tray, redacted diagnostics preview/export.
 - Optional Prometheus exporter bound to `127.0.0.1`, with configurable port and runtime enable/disable.
