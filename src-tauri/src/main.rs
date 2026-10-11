@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod alerts;
 mod collector;
+mod cpu_tuning;
 mod disk_manager;
 mod host;
 mod ipc;
@@ -39,6 +40,7 @@ fn main() {
             ipc::get_diagnostic_report, ipc::open_support, ipc::set_fan_speed, ipc::export_file,
             ipc::start_storage_scan, ipc::get_storage_scan, ipc::cancel_storage_scan, ipc::end_process,
             tuning::get_tuning_status, tuning::apply_gpu_tuning,
+            cpu_tuning::get_cpu_tuning_status, cpu_tuning::apply_cpu_tuning,
             ipc::get_disk_inventory, ipc::inspect_disk_resize, ipc::preview_disk_operation, ipc::apply_disk_operation])
         .setup(move |app| {
             #[cfg(target_os = "windows")]
@@ -80,7 +82,8 @@ fn main() {
         })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if window.state::<disk_manager::DiskManager>().is_busy() {
+                if window.state::<disk_manager::DiskManager>().is_busy()
+                    || privileges::SYSTEM_MUTATION_LOCK.try_lock().is_err() {
                     api.prevent_close();
                     return;
                 }
@@ -91,7 +94,9 @@ fn main() {
         .build(tauri::generate_context!()).expect("Unable to initialize SysCtrl");
     app.run(|app, event| {
         if let tauri::RunEvent::ExitRequested { api, .. } = &event {
-            if app.state::<disk_manager::DiskManager>().is_busy() {
+            if app.state::<disk_manager::DiskManager>().is_busy()
+                || privileges::SYSTEM_MUTATION_LOCK.try_lock().is_err()
+            {
                 api.prevent_exit();
                 return;
             }

@@ -25,6 +25,8 @@ The current build is an unsigned public beta. Windows is the primary target; Lin
 
 ## Features requiring external prerequisites
 
+- Tuning candidate: follow [TUNING-VALIDATION.md](TUNING-VALIDATION.md). Licensed CPU write integrations and dedicated physical tuning evidence are missing. Keep CPU voltage/overclocking and GPU clock/voltage writes unavailable until their exact supported combinations are validated. Do not publish this candidate or replace download links based solely on mocked tests or policy readback.
+
 - Signed updates: configure a trusted updater public key and HTTPS release endpoint, sign the built artifacts, and verify tamper/interruption scenarios.
 - macOS: validate Apple Silicon and Intel, sign with Developer ID, and notarize before distributing.
 - Windows: validate native hardware APIs and sign installers before a supported release.

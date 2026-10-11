@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "status": "blocked",
+  "source_revision": null,
+  "verification_report": null,
+  "blockers": [
+    "Licensed Intel and AMD CPU write integrations have not been established.",
+    "Dedicated physical CPU/GPU tuning validation has not been performed.",
+    "Installer and advertised-hardware validation for this tuning candidate is incomplete."
+  ]
+}

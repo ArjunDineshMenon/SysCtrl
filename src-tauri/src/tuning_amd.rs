@@ -89,6 +89,7 @@ fn describe(record: &Device) -> GpuTuningDevice {
         voltage,
         graphics_target,
         unavailable_reasons: reasons,
+        clock_voltage_write_reason: Some(HARDWARE_VALIDATION_REQUIRED.into()),
     }
 }
 pub fn devices() -> Vec<GpuTuningDevice> {
@@ -138,7 +139,7 @@ pub fn apply(request: GpuTuningRequest) -> Result<GpuTuningResult, TuningError> 
             readback_matches(&request.action, d) == Some(true)
         }
     });
-    Ok(GpuTuningResult { device, changed: true, steps: vec![TuningStep { action: request.action.name().into(), success: verified,
+    Ok(GpuTuningResult { requested: request.action.clone(), verified, device, changed: true, steps: vec![TuningStep { action: request.action.name().into(), success: verified,
         message: if verified { "Setting accepted and verified by AMD driver readback" } else { "AMD accepted the change, but readback could not confirm it. Inspect current settings before continuing." }.into() }],
         message: if verified { "AMD tuning change verified. No automatic startup changes are enabled." } else { "AMD accepted the change, but verification is incomplete." }.into() })
 }

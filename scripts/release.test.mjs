@@ -1,7 +1,34 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname, basename, resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { assertTuningReleaseReady, requireTuningReleaseReady } from './tuning-release-gate.mjs';
 import { artifactMetadata, validateRelease, makeManifest } from './release-manifest.mjs';
 const repo = 'https://github.com/ArjunDineshMenon/SysCtrl';
+
+test('tuning candidate cannot publish while vendor access and physical validation are blocked', () => {
+  assert.throws(() => requireTuningReleaseReady('a'.repeat(40)), /Tuning release blocked/);
+  assert.throws(() => assertTuningReleaseReady({}, 'a'.repeat(40)), /Invalid/);
+  assert.throws(() => assertTuningReleaseReady({ schema_version: 1, status: 'approved', blockers: ['No hardware tests'] }, 'a'.repeat(40)), /blocked/);
+});
+
+test('release approval permits report-only commits but refuses changes to tested tuning source', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sysctrl-release-gate-'));
+  if (dirname(resolve(dir)) !== resolve(tmpdir()) || !basename(dir).startsWith('sysctrl-release-gate-')) throw new Error('Unexpected temporary test directory');
+  const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  try {
+    git('init', '-q'); git('config', 'user.email', 'test@example.invalid'); git('config', 'user.name', 'Release gate test');
+    mkdirSync(join(dir, 'src')); writeFileSync(join(dir, 'src', 'tuning.ts'), 'Test source'); git('add', '.'); git('commit', '-qm', 'Tested source');
+    const source = git('rev-parse', 'HEAD'); mkdirSync(join(dir, 'docs')); writeFileSync(join(dir, 'docs', 'verification.md'), 'Dedicated physical test evidence. '.repeat(10)); git('add', '.'); git('commit', '-qm', 'Review record');
+    const record = { schema_version: 1, status: 'approved', blockers: [], source_revision: source, verification_report: 'docs/verification.md' };
+    assert.doesNotThrow(() => assertTuningReleaseReady(record, git('rev-parse', 'HEAD'), dir));
+    assert.throws(() => assertTuningReleaseReady({ ...record, verification_report: '../outside.md' }, git('rev-parse', 'HEAD'), dir), /inside docs/);
+    writeFileSync(join(dir, 'src', 'tuning.ts'), 'Changed source'); git('add', '.'); git('commit', '-qm', 'Untested source');
+    assert.throws(() => assertTuningReleaseReady(record, git('rev-parse', 'HEAD'), dir), /current application source/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
 const sample = () => ({ schema_version: 1, channel: 'beta', version: '0.3.0', published_at: '2026-10-07T00:00:00Z', downloads: [{ ...artifactMetadata('SysCtrl_0.3.0_x64-setup.exe'), url: `${repo}/releases/download/v0.3.0-beta.1/SysCtrl_0.3.0_x64-setup.exe`, sha256: 'a'.repeat(64), size_bytes: 100 }] });
 test('maps architecture and package formats explicitly', () => {
   assert.equal(artifactMetadata('SysCtrl_0.3.0_universal.dmg').arch, 'universal');

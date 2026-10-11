@@ -34,5 +34,5 @@ nvml-wrapper = "=0.12.1"
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
 [target.'cfg(target_os = "windows")'.dependencies]
-windows = { version = "=0.61.3", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win32_System_SystemInformation"] }
+windows = { version = "=0.61.3", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_System_Power", "Win32_System_Registry"] }
 

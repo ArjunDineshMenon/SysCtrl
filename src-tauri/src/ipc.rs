@@ -256,7 +256,7 @@ pub fn get_capabilities(state: tauri::State<'_, AppState>) -> serde_json::Value 
     serde_json::json!({ "platform": std::env::consts::OS, "experimental": !cfg!(target_os = "windows"),
         "administrator": crate::privileges::is_administrator(), "administrator_required": cfg!(target_os = "windows"),
         "fan_control": false, "gpu_sensors": cfg!(any(target_os = "linux", target_os = "windows")), "storage_analyzer": true,
-        "overclocking": cfg!(any(target_os = "windows", target_os = "linux")), "undervolting": cfg!(target_os = "windows"), "partition_writes": cfg!(target_os = "windows"),
+        "overclocking": false, "undervolting": false, "partition_writes": cfg!(target_os = "windows"),
         "updates_configured": product["updates_configured"],
         "metrics_status": *state.metrics_status.lock().unwrap_or_else(|e| e.into_inner()),
         "settings_warning": *state.settings_warning.lock().unwrap_or_else(|e| e.into_inner()),

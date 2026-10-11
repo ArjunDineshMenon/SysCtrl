@@ -54,6 +54,7 @@ pub struct GpuTuningDevice {
     pub voltage: Option<ScalarControl>,
     pub graphics_target: Option<ScalarControl>,
     pub unavailable_reasons: Vec<String>,
+    pub clock_voltage_write_reason: Option<String>,
 }
 #[derive(Debug, Serialize)]
 pub struct TuningStatus {
@@ -66,13 +67,30 @@ pub struct TuningStatus {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum GpuTuningAction {
-    PowerLimit { milliwatts: u32 },
-    GraphicsOffset { mhz: i32 },
-    MemoryOffset { mhz: i32 },
-    GraphicsLock { min_mhz: u32, max_mhz: u32 },
-    MemoryLock { min_mhz: u32, max_mhz: u32 },
-    VoltageTarget { millivolts: i32 },
-    GraphicsTarget { mhz: i32 },
+    PowerLimit {
+        milliwatts: u32,
+    },
+    GraphicsOffset {
+        mhz: i32,
+    },
+    #[serde(skip_deserializing)]
+    MemoryOffset {
+        mhz: i32,
+    },
+    GraphicsLock {
+        min_mhz: u32,
+        max_mhz: u32,
+    },
+    MemoryLock {
+        min_mhz: u32,
+        max_mhz: u32,
+    },
+    VoltageTarget {
+        millivolts: i32,
+    },
+    GraphicsTarget {
+        mhz: i32,
+    },
     ResetAll,
 }
 #[cfg(any(target_os = "windows", target_os = "linux", test))]
@@ -112,6 +130,24 @@ pub struct GpuTuningResult {
     pub changed: bool,
     pub steps: Vec<TuningStep>,
     pub message: String,
+    pub requested: GpuTuningAction,
+    pub verified: bool,
+}
+
+pub(crate) const HARDWARE_VALIDATION_REQUIRED: &str = "Clock and voltage writes are unavailable: this SysCtrl backend has not been validated on dedicated physical test hardware. Driver discovery and mock tests are not physical validation.";
+
+fn validate_public_action(action: &GpuTuningAction) -> Result<(), TuningError> {
+    match action {
+        GpuTuningAction::PowerLimit { .. } | GpuTuningAction::ResetAll => Ok(()),
+        GpuTuningAction::MemoryOffset { .. } => Err(TuningError::new(
+            "removed_control",
+            "Memory clock offset has been removed. Restoring legacy offsets remains supported.",
+        )),
+        _ => Err(TuningError::new(
+            "hardware_validation_required",
+            HARDWARE_VALIDATION_REQUIRED,
+        )),
+    }
 }
 
 fn validate_request(request: &GpuTuningRequest, administrator: bool) -> Result<(), TuningError> {
@@ -389,11 +425,17 @@ fn execute(
     } else {
         "Some operations could not be verified or reset. Review each result; earlier successful changes may still be active."
     }.into();
+    let verified = device
+        .as_ref()
+        .is_some_and(|d| readback_matches(action, d) == Some(true))
+        && steps.iter().all(|step| step.success);
     Ok(GpuTuningResult {
         device,
         changed,
         steps,
         message,
+        requested: action.clone(),
+        verified,
     })
 }
 
@@ -563,6 +605,7 @@ mod nvidia {
                 voltage: None,
                 graphics_target: None,
                 unavailable_reasons: reasons,
+                clock_voltage_write_reason: Some(HARDWARE_VALIDATION_REQUIRED.into()),
             })
         }
         fn apply(&mut self, action: &GpuTuningAction) -> Result<(), TuningError> {
@@ -658,6 +701,7 @@ pub async fn apply_gpu_tuning(request: GpuTuningRequest) -> Result<GpuTuningResu
         ));
     }
     validate_request(&request, crate::privileges::is_administrator())?;
+    validate_public_action(&request.action)?;
     tauri::async_runtime::spawn_blocking(move || {
         let _system_guard = crate::privileges::SYSTEM_MUTATION_LOCK
             .try_lock()
@@ -699,6 +743,29 @@ pub async fn apply_gpu_tuning(request: GpuTuningRequest) -> Result<GpuTuningResu
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn public_memory_offsets_and_unvalidated_clock_voltage_writes_are_rejected() {
+        assert!(
+            serde_json::from_str::<GpuTuningAction>(r#"{"kind":"memory_offset","mhz":100}"#)
+                .is_err()
+        );
+        for action in [
+            GpuTuningAction::GraphicsOffset { mhz: 10 },
+            GpuTuningAction::VoltageTarget { millivolts: 900 },
+            GpuTuningAction::GraphicsLock {
+                min_mhz: 1200,
+                max_mhz: 1200,
+            },
+            GpuTuningAction::GraphicsTarget { mhz: 2000 },
+        ] {
+            assert_eq!(
+                validate_public_action(&action).unwrap_err().code,
+                "hardware_validation_required"
+            );
+        }
+        assert!(validate_public_action(&GpuTuningAction::ResetAll).is_ok());
+        assert!(validate_public_action(&GpuTuningAction::PowerLimit { milliwatts: 90000 }).is_ok());
+    }
     fn device() -> GpuTuningDevice {
         GpuTuningDevice {
             device_id: "GPU-01234567-89ab-cdef".into(),
@@ -728,6 +795,7 @@ mod tests {
             voltage: None,
             graphics_target: None,
             unavailable_reasons: vec![],
+            clock_voltage_write_reason: Some(HARDWARE_VALIDATION_REQUIRED.into()),
         }
     }
     struct FakeControl {

@@ -32,6 +32,8 @@ Next useful free additions include notification test/mute, supported startup-app
 
 ## Tuning Pro
 
+The current development candidate adds separate Processor, Graphics and Profiles sections, Windows AC/DC CPU frequency-policy limits with original-policy restoration, visible reasons for disabled controls, and removal of GPU memory-offset drafts/new requests. CPU voltage and overclocking are blocked by missing licensed vendor integrations. GPU clock/voltage writes are gated until dedicated physical validation exists. This candidate is not yet published. See [TUNING-VALIDATION.md](TUNING-VALIDATION.md) for vendor evidence, the hardware matrix and release requirements.
+
 Overclocking, undervolting, and fan profiles require separate vendor/platform adapters and an authenticated, narrowly scoped privileged helper. Detect capabilities per device. Validate limits, read back every change, restore known settings on timeout/crash, and leave startup auto-apply disabled by default. Test recovery and driver changes on physical hardware before charging for supported controls. Sell guided profiles, convenience, and support only after that evidence exists.
 
 ## Storage Pro
