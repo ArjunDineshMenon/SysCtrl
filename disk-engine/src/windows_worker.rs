@@ -39,6 +39,20 @@ mod native {
             }
             Ok(snapshot)
         }
+        fn writable_recovery_policy(&self, approval: &VerifiedJob) -> Result<(), EngineError> {
+            let snapshot = self.snapshot(approval)?;
+            if snapshot.read_only {
+                let result: Readback =
+                    windows_storage::invoke(&Request::ClearRecoveryPolicyReadonly {
+                        disk_guid: approval.job().disk.guid.clone(),
+                        expected_disk: approval.job().disk.clone(),
+                    })?;
+                if !result.verified {
+                    return Err(bad(result.message));
+                }
+            }
+            Ok(())
+        }
         fn step_directory(&self, index: usize) -> Result<PathBuf, EngineError> {
             let path = self.root.join(format!("operation-{index:04}"));
             if !path.exists() {
@@ -58,6 +72,7 @@ mod native {
             Ok(())
         }
         fn online(&self, approval: &VerifiedJob) -> Result<(), EngineError> {
+            self.writable_recovery_policy(approval)?;
             let result: Readback = windows_storage::invoke(&Request::Online {
                 disk_guid: approval.job().disk.guid.clone(),
             })?;
@@ -67,6 +82,7 @@ mod native {
             Ok(())
         }
         fn offline(&self, approval: &VerifiedJob) -> Result<(), EngineError> {
+            self.writable_recovery_policy(approval)?;
             let result: Readback = windows_storage::invoke(&Request::Offline {
                 disk_guid: approval.job().disk.guid.clone(),
             })?;
@@ -484,6 +500,19 @@ mod native {
             return Err(bad("Recovered storage path differs from prepared trust"));
         }
         let mut journal = Journal::open(&root.join("job.journal"))?;
+        let persisted: Status = journal.read()?.ok_or_else(|| {
+            bad("Scheduling evidence is missing; a prepared image alone cannot authorize execution")
+        })?;
+        if !matches!(
+            persisted.state,
+            crate::recovery::State::Scheduled
+                | crate::recovery::State::Running
+                | crate::recovery::State::Interrupted
+                | crate::recovery::State::Failed
+                | crate::recovery::State::AwaitingWindowsVerification
+        ) {
+            return Err(bad("This job was not confirmed and scheduled, or has already finished. No disk operation can start."));
+        }
         let mut backend = WindowsBackend::new(root);
         let status = crate::recovery::run(&approval, &mut journal, &mut backend, retry)?;
         println!(

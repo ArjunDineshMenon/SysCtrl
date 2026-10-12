@@ -11,6 +11,7 @@ $guid=([Guid]$disk[0].Guid).ToString('D')
 if(-not $disk[0].IsOffline){throw 'OfflineAll policy was not applied before storage inspection'}
 $snapshot=& $worker probe-recovery $guid
 if($LASTEXITCODE-ne 0){throw 'Native recovery/storage probe failed'}
+if($disk[0].IsReadOnly){Set-Disk -InputObject $disk[0] -IsReadOnly $false}
 Set-Disk -InputObject $disk[0] -IsOffline $false
 $part=@(Get-Partition -DiskNumber $disk[0].Number|Where-Object{$v=$_|Get-Volume -ErrorAction SilentlyContinue;$v -and $v.FileSystemLabel-eq 'SYSCTRLVMTOOLS'})
 if($part.Count-ne 1){throw 'VM tools volume is missing'}
@@ -18,3 +19,9 @@ if(-not $part[0].DriveLetter){$part[0]|Add-PartitionAccessPath -AccessPath 'S:\'
 $part=Get-Partition -DiskNumber $disk[0].Number -PartitionNumber $part[0].PartitionNumber
 $root=([string]$part.DriveLetter)+':\'
 [IO.File]::WriteAllText($root+'recovery-probe.json',($snapshot -join "`n"),[Text.UTF8Encoding]::new($false))
+$volumeProbe=& $worker probe-volume $guid (([Guid]$part.Guid).ToString('D'))
+if($LASTEXITCODE-ne 0){throw 'Native volume probe failed'}
+[IO.File]::WriteAllText($root+'volume-probe.json',($volumeProbe -join "`n"),[Text.UTF8Encoding]::new($false))
+$bootProbe=& $worker probe-boot
+if($LASTEXITCODE-ne 0){throw 'Native BCD inspection failed'}
+[IO.File]::WriteAllText($root+'boot-probe.json',($bootProbe -join "`n"),[Text.UTF8Encoding]::new($false))

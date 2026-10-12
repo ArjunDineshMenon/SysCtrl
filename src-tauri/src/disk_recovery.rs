@@ -9,9 +9,11 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Mutex,
 };
+#[cfg(windows)]
+use sysctrl_disk_engine::review::{self, FilesystemLimit};
 use sysctrl_disk_engine::{
     job,
-    review::{self, FilesystemLimit, Readiness, Registry},
+    review::{Readiness, Registry},
 };
 use tauri::Manager;
 pub static RECOVERY_RESERVED: AtomicBool = AtomicBool::new(false);
@@ -28,6 +30,7 @@ fn now() -> u64 {
         .as_millis() as u64
 }
 #[derive(Clone)]
+#[cfg_attr(not(windows), allow(dead_code))]
 struct Payload {
     draft: DiskDraft,
     plan: DiskBatchPlan,
@@ -37,6 +40,7 @@ struct Payload {
 #[derive(Default)]
 pub struct RecoveryManager {
     reviews: Mutex<Registry<Payload>>,
+    #[cfg(windows)]
     prepared: Mutex<std::collections::HashMap<String, Record>>,
 }
 #[derive(Clone, Serialize, Deserialize)]
@@ -75,6 +79,7 @@ fn unavailable() -> JobReport {
     }
 }
 impl RecoveryManager {
+    #[cfg_attr(not(windows), allow(unused_mut))]
     pub fn review(
         &self,
         draft: DiskDraft,
@@ -145,6 +150,7 @@ pub fn initialize_guard(app: &tauri::AppHandle) {
         Ordering::SeqCst,
     );
 }
+#[cfg(windows)]
 fn save_json(path: &std::path::Path, value: &impl Serialize) -> Result<(), DiskError> {
     use std::io::Write;
     let parent = path
@@ -210,6 +216,14 @@ fn status(
     record: &Record,
 ) -> Result<(job::VerifiedJob, sysctrl_disk_engine::recovery::Status), DiskError> {
     let approval = signed_record(record)?;
+    if !std::path::Path::new(&record.root)
+        .join("job.journal")
+        .is_file()
+    {
+        return Err(error(
+            "Persisted job journal is missing; scheduling state cannot be inferred",
+        ));
+    }
     let mut journal = sysctrl_disk_engine::durable::Journal::open(
         &std::path::Path::new(&record.root).join("job.journal"),
     )
@@ -226,6 +240,7 @@ pub async fn get_disk_recovery_status(app: tauri::AppHandle) -> Result<JobReport
         };
         // A corrupt or unverifiable saved job blocks unrelated disk writes.
         RECOVERY_RESERVED.store(true, Ordering::SeqCst);
+        #[allow(unused_mut)]
         let (approval, mut state) = status(&record)?;
         #[cfg(windows)]
         if state.state == sysctrl_disk_engine::recovery::State::AwaitingWindowsVerification {
@@ -233,6 +248,7 @@ pub async fn get_disk_recovery_status(app: tauri::AppHandle) -> Result<JobReport
                 .try_lock()
                 .map_err(|_| error("Another hardware operation is in progress"))?;
             native::verify_after_windows(&approval)?;
+            sysctrl_disk_engine::boot::complete(&approval, &record.prepared).map_err(error)?;
             let mut journal = sysctrl_disk_engine::durable::Journal::open(
                 &std::path::Path::new(&record.root).join("job.journal"),
             )
@@ -335,29 +351,34 @@ pub async fn schedule_disk_batch(
 #[tauri::command]
 pub async fn cancel_disk_recovery(app: tauri::AppHandle) -> Result<JobReport, DiskError> {
     tauri::async_runtime::spawn_blocking(move || {
-        let _guard = crate::privileges::SYSTEM_MUTATION_LOCK
-            .try_lock()
-            .map_err(|_| error("Another hardware operation is in progress"))?;
-        let record = read_record(&app)?.ok_or_else(|| error("No recovery job is prepared"))?;
-        let (approval, state) = status(&record)?;
-        if state.writes_started {
-            return Err(error("Writes have begun; cancellation is not safe here"));
-        }
         #[cfg(windows)]
-        sysctrl_disk_engine::boot::cancel(&approval, &record.prepared).map_err(error)?;
-        #[cfg(not(windows))]
-        return Err(error("Cancellation of boot configuration requires Windows"));
-        let mut journal = sysctrl_disk_engine::durable::Journal::open(
-            &std::path::Path::new(&record.root).join("job.journal"),
-        )
-        .map_err(error)?;
-        sysctrl_disk_engine::recovery::cancel_before_execution(&mut journal, &approval)
+        {
+            let _guard = crate::privileges::SYSTEM_MUTATION_LOCK
+                .try_lock()
+                .map_err(|_| error("Another hardware operation is in progress"))?;
+            let record = read_record(&app)?.ok_or_else(|| error("No recovery job is prepared"))?;
+            let (approval, state) = status(&record)?;
+            if state.writes_started {
+                return Err(error("Writes have begun; cancellation is not safe here"));
+            }
+            sysctrl_disk_engine::boot::cancel(&approval, &record.prepared).map_err(error)?;
+            let mut journal = sysctrl_disk_engine::durable::Journal::open(
+                &std::path::Path::new(&record.root).join("job.journal"),
+            )
             .map_err(error)?;
-        RECOVERY_RESERVED.store(false, Ordering::SeqCst);
-        Ok(JobReport {
-            state: "cancelled".into(),
-            ..unavailable()
-        })
+            sysctrl_disk_engine::recovery::cancel_before_execution(&mut journal, &approval)
+                .map_err(error)?;
+            RECOVERY_RESERVED.store(false, Ordering::SeqCst);
+            Ok(JobReport {
+                state: "cancelled".into(),
+                ..unavailable()
+            })
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = app;
+            Err(error("Cancellation of boot configuration requires Windows"))
+        }
     })
     .await
     .map_err(error)?
@@ -436,7 +457,11 @@ mod native {
         DiskError,
     > {
         let snapshot = windows_storage::inspect(&disk_guid(current)?, None).map_err(error)?;
-        if snapshot.offline || snapshot.recovery {
+        if snapshot.offline
+            || snapshot.recovery
+            || snapshot.read_only
+            || snapshot.health != "Healthy"
+        {
             return Err(error("Review from running Windows with the disk online"));
         }
         let parts = geometry(&snapshot)?;
@@ -681,6 +706,22 @@ mod native {
         save_json(&root.join("approved-job.json"), &signed)?;
         save_json(&root.join("trust.json"), &record.trust)?;
         save_json(&root.join("prepared.json"), &record)?;
+        for (i, operation) in job.operations.iter().enumerate() {
+            if let job::Operation::Move { from, to, size, .. } = operation {
+                let directory = root.join(format!("operation-{i:04}"));
+                std::fs::create_dir(&directory).map_err(error)?;
+                sysctrl_disk_engine::copy::reserve_scratch(
+                    &directory.join("copy.scratch"),
+                    &sysctrl_disk_engine::MoveSpec {
+                        source_offset: *from,
+                        target_offset: *to,
+                        length: *size,
+                        chunk_size: 1_048_576,
+                    },
+                )
+                .map_err(error)?;
+            }
+        }
         let mut journal = sysctrl_disk_engine::durable::Journal::open(&root.join("job.journal"))
             .map_err(error)?;
         let mut state = sysctrl_disk_engine::recovery::load_or_initialize(&approval, &mut journal)

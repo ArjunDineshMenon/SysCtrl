@@ -24,6 +24,40 @@ fn expected(bytes: &[u8], spec: &MoveSpec) -> Vec<u8> {
     );
     result
 }
+#[test]
+fn preallocated_scratch_is_bound_to_one_move_and_survives_resume() {
+    let (_dir, paths, bytes) = fixture();
+    let spec = MoveSpec {
+        source_offset: 99,
+        target_offset: 133,
+        length: 3333,
+        chunk_size: 1024,
+    };
+    sysctrl_disk_engine::copy::reserve_scratch(&paths.scratch, &spec).unwrap();
+    assert_eq!(fs::metadata(&paths.scratch).unwrap().len(), 4096);
+    assert!(run_move_with_checkpoint(
+        &paths,
+        &spec,
+        |at| if at == Checkpoint::DestinationWritten {
+            Err(EngineError::Interrupted(
+                "reserved scratch interruption".into(),
+            ))
+        } else {
+            Ok(())
+        }
+    )
+    .is_err());
+    assert!(run_move(&paths, &spec).unwrap().verified);
+    assert_eq!(fs::read(&paths.image).unwrap(), expected(&bytes, &spec));
+    let (_dir, paths, bytes) = fixture();
+    sysctrl_disk_engine::copy::reserve_scratch(&paths.scratch, &spec).unwrap();
+    let different = MoveSpec {
+        target_offset: 134,
+        ..spec
+    };
+    assert!(run_move(&paths, &different).is_err());
+    assert_eq!(fs::read(&paths.image).unwrap(), bytes);
+}
 
 #[test]
 fn moves_match_memmove_including_overlap_and_partial_last_chunk() {

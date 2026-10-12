@@ -193,6 +193,15 @@ mod native {
         Ok(())
     }
     pub fn require_blank_lab_disk() -> Result<(), EngineError> {
+        require_blank_virtual_disk(4 * 1024 * 1024 * 1024, "SYSCTRL_LAB_SCRATCH")
+    }
+    pub fn require_blank_windows_lab_disk() -> Result<(), EngineError> {
+        require_blank_virtual_disk(64 * 1024 * 1024 * 1024, "SYSCTRL_LAB_WINDOWS")
+    }
+    fn require_blank_virtual_disk(
+        expected_size: u64,
+        expected_serial: &str,
+    ) -> Result<(), EngineError> {
         require_qemu_recovery_context()?;
         let file = OpenOptions::new()
             .read(true)
@@ -200,11 +209,9 @@ mod native {
             .open("\\\\.\\PhysicalDrive0")?;
         let mut geometry = vec![0u8; 4096];
         let n = control(&file, 0x000700a0, &[], &mut geometry)?;
-        if n < 32
-            || u64::from_le_bytes(geometry[24..32].try_into().unwrap()) != 4 * 1024 * 1024 * 1024
-        {
+        if n < 32 || u64::from_le_bytes(geometry[24..32].try_into().unwrap()) != expected_size {
             return Err(bad(
-                "Bootstrap disk must be the new 4 GiB disposable virtual image",
+                "Lab disk must be the newly created virtual image with the approved size",
             ));
         }
         let mut descriptor = vec![0u8; 4096];
@@ -223,7 +230,7 @@ mod native {
                 .position(|b| *b == 0)
                 .unwrap_or(serial_bytes.len())],
         );
-        if serial.trim() != "SYSCTRL_LAB_SCRATCH" {
+        if serial.trim() != expected_serial {
             return Err(bad(
                 "Bootstrap must use the explicitly labelled disposable scratch image",
             ));
@@ -245,7 +252,7 @@ mod native {
         read.seek(SeekFrom::Start(512))?;
         let mut remaining = vec![0u8; 1024 * 1024 - 512];
         read.read_exact(&mut remaining)?;
-        read.seek(SeekFrom::Start(4 * 1024 * 1024 * 1024 - 1024 * 1024))?;
+        read.seek(SeekFrom::Start(expected_size - 1024 * 1024))?;
         let mut tail = vec![0u8; 1024 * 1024];
         read.read_exact(&mut tail)?;
         if remaining.iter().chain(tail.iter()).any(|b| *b != 0) {
@@ -318,6 +325,7 @@ mod native {
             if !snapshot.recovery
                 || !snapshot.qemu
                 || !snapshot.offline
+                || snapshot.read_only
                 || snapshot.disk != *expected
                 || approval.job().storage.disk_guid == expected.guid
             {
@@ -439,6 +447,6 @@ mod native {
 }
 #[cfg(windows)]
 pub use native::{
-    require_blank_lab_disk, require_qemu_recovery_context, volume_is_clean, ReadOnlyDisk,
-    WindowsDisk,
+    require_blank_lab_disk, require_blank_windows_lab_disk, require_qemu_recovery_context,
+    volume_is_clean, ReadOnlyDisk, WindowsDisk,
 };

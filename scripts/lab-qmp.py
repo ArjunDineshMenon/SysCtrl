@@ -24,6 +24,8 @@ with socket.create_connection(('127.0.0.1', record['QmpPort']), timeout=10) as c
                     raise RuntimeError(response['error'])
                 return response['return']
     request('qmp_capabilities')
+    if record.get('VmName') and request('query-name').get('name') != record['VmName']:
+        raise SystemExit('QMP endpoint does not match this recorded lab VM')
     if args.command == 'screenshot':
         target = directory / 'screen.ppm'
         request('screendump', {'filename': str(target)})

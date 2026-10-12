@@ -12,6 +12,7 @@ use std::path::{Component, Path, PathBuf};
 const SLOT_SIZE: usize = 32 * 1024;
 const MAGIC: &[u8; 8] = b"SCTLMOV1";
 const MAX_CHUNK: u32 = 8 * 1024 * 1024;
+const RESERVED: &[u8; 8] = b"SCRATCH2";
 
 #[derive(Debug)]
 pub enum EngineError {
@@ -580,13 +581,23 @@ pub fn run_provider_move(
 ) -> Result<CopyReport> {
     spec.validate(image.len())?;
     let resumed = journal_path.exists();
-    if !resumed && scratch_path.exists() {
-        return Err(invalid(
-            "Scratch already exists without its journal; choose new sidecars",
-        ));
-    }
+    let reserved = !resumed && scratch_path.exists();
     let mut journal = open_exclusive(journal_path, !resumed)?;
-    let mut scratch = open_exclusive(scratch_path, !resumed)?;
+    let mut scratch = open_exclusive(scratch_path, !resumed && !reserved)?;
+    if reserved {
+        let mut header = [0u8; 40];
+        scratch.read_exact(&mut header)?;
+        if scratch.metadata()?.len() != u64::from(spec.chunk_size) * 4
+            || &header[..8] != RESERVED
+            || header[8..]
+                != Sha256::digest(serde_json::to_vec(spec).map_err(|e| invalid(e.to_string()))?)[..]
+        {
+            return Err(invalid(
+                "Existing scratch has no matching preallocation proof",
+            ));
+        }
+        scratch.seek(SeekFrom::Start(0))?;
+    }
     let manifest_bytes = if resumed {
         let mut file = open_exclusive(manifest_path, false)?;
         if file.metadata()?.len() > 256 * 1024 * 1024 {
@@ -754,6 +765,27 @@ pub fn run_provider_move(
         original_image_sha256: record.original_image_sha256,
         final_image_sha256: image.sha256()?,
     })
+}
+/// Reserve real regular-file scratch space before reboot, bound to one approved
+/// move. No target bytes are read or written by this preparation function.
+pub fn reserve_scratch(path: &Path, spec: &MoveSpec) -> Result<()> {
+    if spec.chunk_size < 512 || spec.chunk_size > MAX_CHUNK {
+        return Err(invalid("Invalid recovery scratch chunk size"));
+    }
+    let path = checked_path(path, true)?;
+    let mut file = open_exclusive(&path, true)?;
+    let zeros = vec![0u8; spec.chunk_size as usize];
+    for _ in 0..4 {
+        file.write_all(&zeros)?;
+    }
+    file.seek(SeekFrom::Start(0))?;
+    file.write_all(RESERVED)?;
+    file.write_all(&Sha256::digest(
+        serde_json::to_vec(spec).map_err(|e| invalid(e.to_string()))?,
+    ))?;
+    file.sync_all()?;
+    sync_parent(&path)?;
+    Ok(())
 }
 pub(crate) fn sync_parent(path: &Path) -> Result<()> {
     #[cfg(unix)]

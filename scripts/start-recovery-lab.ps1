@@ -1,4 +1,4 @@
-param([string]$Iso='.tools/vm-bootstrap/bootstrap.iso',[string]$Output='.tools/vm-bootstrap-run',[int]$QmpPort=4455)
+param([string]$Iso='.tools/vm-bootstrap/bootstrap.iso',[string]$Output='.tools/vm-bootstrap-run',[int]$QmpPort=4455,[string]$ExistingDisk='')
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version 3.0
 $workspaceTask=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
@@ -17,12 +17,24 @@ $qemuRoot=$workspaceTask+'\.tools\qemu'
 foreach($relative in @('qemu-system-x86_64.exe','qemu-img.exe','share\edk2-x86_64-code.fd','share\edk2-i386-vars.fd')){if(-not(Test-Path -LiteralPath ($qemuRoot+'\'+$relative))){throw ('Missing portable QEMU component '+$relative)}}
 New-Item -ItemType Directory -Path $outputPath|Out-Null
 $disk=$outputPath+'\scratch.qcow2';$vars=$outputPath+'\uefi-vars.fd'
-& ($qemuRoot+'\qemu-img.exe') create -f qcow2 $disk 4G
+$vmName='SysCtrlLab-'+[Guid]::NewGuid().ToString('N')
+if($ExistingDisk){
+  $source=WorkspaceFile $ExistingDisk
+  $handle=[IO.File]::Open($source,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::None);$handle.Dispose()
+  $chain=& ($qemuRoot+'\qemu-img.exe') info --output=json --backing-chain $source|ConvertFrom-Json
+  if($LASTEXITCODE-ne 0){throw 'Backing image inspection failed'}
+  foreach($image in @($chain)){
+    $location=[IO.Path]::GetFullPath([string]$image.filename)
+    if(-not $location.StartsWith($workspaceTask+'\.tools\',[StringComparison]::OrdinalIgnoreCase)-or -not(Test-Path -LiteralPath $location -PathType Leaf)-or (Get-Item -LiteralPath $location).Attributes-band [IO.FileAttributes]::ReparsePoint){throw 'Only workspace regular-file backing images are allowed'}
+  }
+  if(@($chain)[0].'virtual-size'-ne 4GB-or @($chain)[0].format-ne 'qcow2'){throw 'Probe backing disk must be the owned 4 GiB qcow2 image'}
+  & ($qemuRoot+'\qemu-img.exe') create -f qcow2 -F qcow2 -b $source $disk
+}else{& ($qemuRoot+'\qemu-img.exe') create -f qcow2 $disk 4G}
 if($LASTEXITCODE-ne 0){throw 'Virtual scratch creation failed'}
 Copy-Item -LiteralPath ($qemuRoot+'\share\edk2-i386-vars.fd') -Destination $vars
 # This launcher intentionally accepts no device passthrough, arbitrary QEMU arguments,
 # shared folders or networking. The only writable guest disks are new regular files.
-$arguments=@('-machine','q35','-accel','tcg,thread=multi','-cpu','max','-smp','2','-m','4096',
+$arguments=@('-name',$vmName,'-machine','q35','-accel','tcg,thread=multi','-cpu','max','-smp','2','-m','4096',
  '-drive',('if=pflash,format=raw,readonly=on,file="'+$qemuRoot+'\share\edk2-x86_64-code.fd"'),
  '-drive',('if=pflash,format=raw,file="'+$vars+'"'),
  '-device','ich9-ahci,id=labahci',
@@ -36,6 +48,6 @@ $arguments=@('-machine','q35','-accel','tcg,thread=multi','-cpu','max','-smp','2
 # Quote the SMBIOS product as one argument under Windows process parsing.
 $arguments[$arguments.IndexOf('type=1,manufacturer=QEMU,product=Standard PC')]='"type=1,manufacturer=QEMU,product=Standard PC"'
 $process=Start-Process -FilePath ($qemuRoot+'\qemu-system-x86_64.exe') -ArgumentList $arguments -WindowStyle Hidden -PassThru -RedirectStandardOutput ($outputPath+'\stdout.log') -RedirectStandardError ($outputPath+'\stderr.log')
-$record=[pscustomobject]@{Pid=$process.Id;QmpPort=$QmpPort;Disk=$disk;Vars=$vars;Iso=$isoPath;StartedUtc=[DateTime]::UtcNow.ToString('o')}
+$record=[pscustomobject]@{Pid=$process.Id;QmpPort=$QmpPort;VmName=$vmName;Disk=$disk;Vars=$vars;Iso=$isoPath;StartedUtc=[DateTime]::UtcNow.ToString('o')}
 $record|ConvertTo-Json|Set-Content -LiteralPath ($outputPath+'\vm.json')
 $record

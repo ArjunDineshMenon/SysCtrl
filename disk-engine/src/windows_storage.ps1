@@ -23,7 +23,9 @@ function Target-Disk {
     $disks = @(Storage\Get-Disk | Where-Object { $_.PartitionStyle -eq 'GPT' -and (Canonical-Guid $_.Guid) -eq $id })
     if ($disks.Count -ne 1) { throw 'Disk identity is missing or ambiguous.' }
     $d = $disks[0]
-    if (($d.IsOffline -and $r.mode -notin @('inspect','online','offline')) -or $d.IsReadOnly -or $d.IsClustered -or $d.HealthStatus -ne 'Healthy' -or $d.BusType -in @('Spaces','RAID') -or $d.LogicalSectorSize -notin @(512,4096)) { throw 'Unsupported disk, driver or sector layout.' }
+    $inspection=$r.mode-eq 'inspect'
+    $policyOperation=$r.mode-in @('online','offline','clear_recovery_policy_readonly')
+    if (($d.IsOffline -and -not $inspection -and -not $policyOperation) -or ($d.IsReadOnly -and -not $inspection -and $r.mode-ne 'clear_recovery_policy_readonly') -or $d.IsClustered -or ($d.HealthStatus-ne 'Healthy' -and -not $inspection -and -not($policyOperation-and $d.IsOffline-and $d.HealthStatus-eq 'Unknown')) -or $d.BusType -in @('Spaces','RAID') -or $d.LogicalSectorSize -notin @(512,4096)) { throw ('Unsupported disk state: offline='+$d.IsOffline+'; read-only='+$d.IsReadOnly+'; clustered='+$d.IsClustered+'; health='+$d.HealthStatus+'; bus='+$d.BusType+'; logical sector='+$d.LogicalSectorSize) }
     return $d
 }
 function Target-Partition($disk) {
@@ -66,10 +68,18 @@ function Snapshot($disk) {
         if($p.NoDefaultDriveLetter){$attributes=$attributes -bor [uint64]::Parse('8000000000000000',[Globalization.NumberStyles]::HexNumber)}
         $volumes+=@{partition=@{guid=(Canonical-Guid $p.Guid);type_guid=(Canonical-Guid $p.GptType);offset=[uint64]$p.Offset;size=[uint64]$p.Size;attributes=$attributes};path=$(if($v){[string]$v.Path}else{$null});filesystem=$(if($v){[string]$v.FileSystem}else{$null});health=$(if($v){[string]$v.HealthStatus}else{'Unknown'});encryption=$(if($v){Encryption $v}else{'unknown'});hibernated=$(if($v){Hibernated $v}else{$true});volume_size=$(if($v){[uint64]$v.Size}else{$null});min_size=$(if($bounds){[uint64]$bounds.SizeMin}else{$null});max_size=$(if($bounds){[uint64]$bounds.SizeMax}else{$null})}
     }
-    return @{disk=@{guid=(Canonical-Guid $disk.Guid);size=[uint64]$disk.Size;logical_sector=[uint32]$disk.LogicalSectorSize;serial=$(if($disk.SerialNumber){([string]$disk.SerialNumber).Trim()}else{$null})};number=[uint32]$disk.Number;volumes=$volumes;recovery=(Is-Recovery);qemu=(Is-Qemu);offline=[bool]$disk.IsOffline}
+    return @{disk=@{guid=(Canonical-Guid $disk.Guid);size=[uint64]$disk.Size;logical_sector=[uint32]$disk.LogicalSectorSize;serial=$(if($disk.SerialNumber){([string]$disk.SerialNumber).Trim()}else{$null})};number=[uint32]$disk.Number;volumes=$volumes;recovery=(Is-Recovery);qemu=(Is-Qemu);offline=[bool]$disk.IsOffline;read_only=[bool]$disk.IsReadOnly;health=[string]$disk.HealthStatus}
 }
 $disk=Target-Disk
 switch ([string]$r.mode) {
+    'clear_recovery_policy_readonly' {
+        Require-Recovery
+        $policy=Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Services\partmgr\Parameters'
+        if(-not $disk.IsOffline-or [uint32]$policy.SanPolicy-ne 4-or (Canonical-Guid $disk.Guid)-ne (Canonical-Guid $r.expected_disk.guid)-or [uint64]$disk.Size-ne [uint64]$r.expected_disk.size-or [uint32]$disk.LogicalSectorSize-ne [uint32]$r.expected_disk.logical_sector-or ([string]$disk.SerialNumber).Trim()-cne [string]$r.expected_disk.serial){throw 'The approved offline disk does not match the recovery-policy read-only transition'}
+        if($disk.IsReadOnly){Storage\Set-Disk -InputObject $disk -IsReadOnly $false}
+        $fresh=Target-Disk;if($fresh.IsReadOnly){throw 'Recovery policy read-only flag could not be cleared'}
+        @{verified=$true;message='Approved offline disk recovery-policy flag cleared.'}|ConvertTo-Json -Compress;exit 0
+    }
     'offline' {Require-Recovery;if(-not $disk.IsOffline){Storage\Set-Disk -InputObject $disk -IsOffline $true};$fresh=Target-Disk;if(-not $fresh.IsOffline){throw 'Exclusive offline disk readback failed'};@{verified=$true;message='Target disk is offline.'}|ConvertTo-Json -Compress;exit 0}
     'online' {Require-Recovery;if($disk.IsOffline){Storage\Set-Disk -InputObject $disk -IsOffline $false};$fresh=Target-Disk;if($fresh.IsOffline){throw 'Disk online readback failed'};@{verified=$true;message='Target disk is online.'}|ConvertTo-Json -Compress;exit 0}
     'inspect' { Snapshot $disk | ConvertTo-Json -Depth 12 -Compress; exit 0 }

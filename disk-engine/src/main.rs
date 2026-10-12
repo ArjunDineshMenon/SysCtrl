@@ -1,9 +1,28 @@
-//! Native image worker; deliberately contains no raw-disk or boot-scheduling mode.
+//! Native image tool and approved QEMU-only Windows recovery worker.
 use std::{env, path::Path};
 use sysctrl_disk_engine::{gpt, transaction, SafeImage};
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = env::args().skip(1).collect();
     match args.first().map(String::as_str) {
+        #[cfg(windows)]
+        Some("probe-blank-windows-lab-disk") if args.len()==1=>{sysctrl_disk_engine::windows_device::require_blank_windows_lab_disk()?;println!("{{\"qemu\":true,\"blank_windows_lab_disk\":true}}");}
+        #[cfg(windows)]
+        Some("inspect-storage") if args.len()==2 || args.len()==3 => {
+            let snapshot=sysctrl_disk_engine::windows_storage::inspect(&args[1],args.get(2).map(String::as_str))?;
+            println!("{}",serde_json::to_string_pretty(&snapshot)?);
+        }
+        #[cfg(windows)]
+        Some("probe-boot") if args.len()==1 => {
+            println!("{}",serde_json::to_string_pretty(&sysctrl_disk_engine::boot::describe()?)?);
+        }
+        #[cfg(windows)]
+        Some("probe-volume") if args.len()==3 => {
+            sysctrl_disk_engine::windows_device::require_qemu_recovery_context()?;
+            let snapshot=sysctrl_disk_engine::windows_storage::inspect(&args[1],Some(&args[2]))?;
+            let volume=snapshot.volumes.iter().find(|v|v.partition.guid==args[2]).ok_or("Probe partition missing")?;
+            let clean=sysctrl_disk_engine::windows_device::volume_is_clean(volume.path.as_deref().ok_or("Volume path missing")?)?;
+            println!("{}",serde_json::json!({"clean":clean,"volume":volume}));
+        }
         #[cfg(windows)]
         Some("probe-qemu-context") if args.len()==1=> {sysctrl_disk_engine::windows_device::require_qemu_recovery_context()?;println!("{{\"qemu\":true,\"recovery\":true}}");}
         #[cfg(windows)]
@@ -49,7 +68,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         Some("apply-image-job") if args.len()==4 && args[3]=="CONFIRM-IMAGE-WRITE" => {
             println!("{}",serde_json::to_string_pretty(&transaction::execute(Path::new(&args[1]),Path::new(&args[2]))?)?);
         }
-        _=>return Err("Usage: inspect-image IMAGE SECTOR_SIZE | plan-image-move IMAGE SECTOR_SIZE PARTITION_GUID TARGET_LBA EMPTY_JOB_DIR | apply-image-job IMAGE JOB_DIR CONFIRM-IMAGE-WRITE. Only local regular image files are accepted. Physical execution and Windows recovery boot are not implemented.".into()),
+        _=>return Err("Usage: inspect-image IMAGE SECTOR_SIZE | plan-image-move IMAGE SECTOR_SIZE PARTITION_GUID TARGET_LBA EMPTY_JOB_DIR | apply-image-job IMAGE JOB_DIR CONFIRM-IMAGE-WRITE | sign-job INPUT EMPTY_DIR | run-recovery [retry-verified] | inspect-storage DISK_GUID [PARTITION_GUID] | probe-boot | probe-volume DISK_GUID PARTITION_GUID. Windows recovery writes require the signed job bound into the prepared QEMU WinPE image. Public physical writes remain disabled.".into()),
     }
     Ok(())
 }

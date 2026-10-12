@@ -68,7 +68,7 @@ export default function DiskRecoveryWorkflow({ inventory, plan, onPrepared, onLo
     catch (e) { setError(errorMessage(e)); }
     finally { setBusy(false); }
   }
-  return <div aria-label="Recovery execution">
+  return <div role="group" aria-label="Recovery execution">
     {error && <p className="notice warning" role="alert">{error}</p>}
     {job && job.state !== 'unavailable' && <div className="disk-review" role="status">
       <h3>Recovery job: {job.state.replaceAll('_', ' ')}</h3>

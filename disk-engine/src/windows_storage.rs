@@ -27,10 +27,16 @@ pub struct Snapshot {
     pub recovery: bool,
     pub qemu: bool,
     pub offline: bool,
+    pub read_only: bool,
+    pub health: String,
 }
 #[derive(Serialize)]
 #[serde(tag = "mode", rename_all = "snake_case")]
 pub enum Request {
+    ClearRecoveryPolicyReadonly {
+        disk_guid: String,
+        expected_disk: DiskIdentity,
+    },
     Offline {
         disk_guid: String,
     },
@@ -119,6 +125,26 @@ pub(crate) fn invoke_fixed<T: serde::de::DeserializeOwned>(
             system
                 .parent()
                 .ok_or_else(|| EngineError::Invalid("Invalid system path".into()))?,
+        )
+        .env(
+            "WINDIR",
+            system
+                .parent()
+                .ok_or_else(|| EngineError::Invalid("Invalid Windows directory".into()))?,
+        )
+        .env(
+            "TEMP",
+            system
+                .parent()
+                .ok_or_else(|| EngineError::Invalid("Invalid Windows directory".into()))?
+                .join("Temp"),
+        )
+        .env(
+            "TMP",
+            system
+                .parent()
+                .ok_or_else(|| EngineError::Invalid("Invalid Windows directory".into()))?
+                .join("Temp"),
         )
         .env("PATH", &system)
         .env(
