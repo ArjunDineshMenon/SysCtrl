@@ -134,6 +134,110 @@ mod native {
             self.sector
         }
     }
+    pub fn require_qemu_recovery_context() -> Result<(), EngineError> {
+        #[link(name = "advapi32")]
+        extern "system" {
+            fn RegOpenKeyExW(
+                key: *mut std::ffi::c_void,
+                subkey: *const u16,
+                options: u32,
+                access: u32,
+                result: *mut *mut std::ffi::c_void,
+            ) -> i32;
+            fn RegCloseKey(key: *mut std::ffi::c_void) -> i32;
+            fn RegGetValueW(
+                key: *mut std::ffi::c_void,
+                subkey: *const u16,
+                value: *const u16,
+                flags: u32,
+                kind: *mut u32,
+                data: *mut std::ffi::c_void,
+                size: *mut u32,
+            ) -> i32;
+        }
+        let key = (0x80000002u32 as i32 as isize) as *mut std::ffi::c_void;
+        let subkey: Vec<u16> = "SYSTEM\\CurrentControlSet\\Control\\MiniNT\0"
+            .encode_utf16()
+            .collect();
+        let mut opened = std::ptr::null_mut();
+        if unsafe { RegOpenKeyExW(key, subkey.as_ptr(), 0, 0x20019, &mut opened) } != 0 {
+            return Err(bad("The worker is not running in Windows PE"));
+        }
+        unsafe { RegCloseKey(opened) };
+        let subkey: Vec<u16> = "HARDWARE\\DESCRIPTION\\System\\BIOS\0"
+            .encode_utf16()
+            .collect();
+        let value: Vec<u16> = "SystemManufacturer\0".encode_utf16().collect();
+        let mut buffer = vec![0u16; 1024];
+        let mut bytes = (buffer.len() * 2) as u32;
+        if unsafe {
+            RegGetValueW(
+                key,
+                subkey.as_ptr(),
+                value.as_ptr(),
+                2,
+                std::ptr::null_mut(),
+                buffer.as_mut_ptr().cast(),
+                &mut bytes,
+            )
+        } != 0
+        {
+            return Err(bad("QEMU platform identity unavailable"));
+        }
+        let text = String::from_utf16_lossy(
+            &buffer[..buffer.iter().position(|c| *c == 0).unwrap_or(buffer.len())],
+        );
+        if !matches!(text.as_str(), "QEMU" | "Bochs") {
+            return Err(bad("The worker requires a disposable QEMU VM"));
+        }
+        Ok(())
+    }
+    pub fn require_blank_lab_disk() -> Result<(), EngineError> {
+        require_qemu_recovery_context()?;
+        let file = OpenOptions::new()
+            .read(true)
+            .share_mode(3)
+            .open("\\\\.\\PhysicalDrive0")?;
+        let mut geometry = vec![0u8; 4096];
+        let n = control(&file, 0x000700a0, &[], &mut geometry)?;
+        if n < 32
+            || u64::from_le_bytes(geometry[24..32].try_into().unwrap()) != 4 * 1024 * 1024 * 1024
+        {
+            return Err(bad(
+                "Bootstrap disk must be the new 4 GiB disposable virtual image",
+            ));
+        }
+        let mut descriptor = vec![0u8; 4096];
+        let n = control(&file, 0x002d1400, &[0u8; 12], &mut descriptor)?;
+        if n < 36 {
+            return Err(bad("Virtual disk descriptor is absent"));
+        }
+        let serial = u32::from_le_bytes(descriptor[24..28].try_into().unwrap()) as usize;
+        if serial >= n {
+            return Err(bad("Virtual disk serial is absent"));
+        }
+        let serial_bytes = &descriptor[serial..n];
+        let serial = String::from_utf8_lossy(
+            &serial_bytes[..serial_bytes
+                .iter()
+                .position(|b| *b == 0)
+                .unwrap_or(serial_bytes.len())],
+        );
+        if serial.trim() != "SYSCTRL_LAB_SCRATCH" {
+            return Err(bad(
+                "Bootstrap must use the explicitly labelled disposable scratch image",
+            ));
+        }
+        let mut first = [0u8; 512];
+        let mut read = file;
+        read.read_exact(&mut first)?;
+        if first.iter().any(|b| *b != 0) {
+            return Err(bad(
+                "Bootstrap disk already contains metadata; refusing to format it",
+            ));
+        }
+        Ok(())
+    }
     impl BlockDevice for ReadOnlyDisk {
         fn identity(&self) -> &ImageIdentity {
             &self.identity
@@ -181,13 +285,24 @@ mod native {
         pub fn open(approval: &VerifiedJob) -> Result<Self, EngineError> {
             let expected = &approval.job().disk;
             let snapshot = windows_storage::inspect(&expected.guid, None)?;
-            if !snapshot.recovery || !snapshot.qemu || snapshot.disk != *expected {
+            if !snapshot.recovery
+                || !snapshot.qemu
+                || !snapshot.offline
+                || snapshot.disk != *expected
+                || approval.job().storage.disk_guid == expected.guid
+            {
                 return Err(bad(
                     "Approved QEMU recovery context or disk identity does not match",
                 ));
             }
             let mut locks = Vec::new();
             for volume in &snapshot.volumes {
+                // OfflineAll recovery policy and an offline target prevent an
+                // interrupted NTFS relocation from being mounted. Sidecars must
+                // currently live on a separate untouched internal/USB disk.
+                if snapshot.offline {
+                    continue;
+                }
                 let range = Range {
                     offset: volume.partition.offset,
                     length: volume.partition.size,
@@ -293,4 +408,6 @@ mod native {
     }
 }
 #[cfg(windows)]
-pub use native::{ReadOnlyDisk, WindowsDisk};
+pub use native::{
+    require_blank_lab_disk, require_qemu_recovery_context, ReadOnlyDisk, WindowsDisk,
+};

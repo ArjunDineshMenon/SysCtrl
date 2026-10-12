@@ -129,6 +129,7 @@ pub struct Trust {
     pub job_digest: String,
     pub job_id: String,
     pub storage: StorageLocation,
+    pub target_disk_guid: String,
 }
 pub struct VerifiedJob {
     job: RecoveryJob,
@@ -355,7 +356,8 @@ impl VerifiedJob {
             .map_err(|_| bad("Job signature verification failed"))?;
         let job: RecoveryJob =
             serde_json::from_str(&signed.payload).map_err(|_| bad("Malformed recovery job"))?;
-        if job.job_id != trust.job_id
+        if job.disk.guid != trust.target_disk_guid
+            || job.job_id != trust.job_id
             || serde_json::to_value(&job.storage).ok() != serde_json::to_value(&trust.storage).ok()
         {
             return Err(bad(
@@ -395,6 +397,7 @@ pub fn sign(job: &RecoveryJob) -> Result<(SignedJob, Trust), EngineError> {
         job_digest: digest(payload.as_bytes()),
         job_id: job.job_id.clone(),
         storage: job.storage.clone(),
+        target_disk_guid: job.disk.guid.clone(),
     };
     let signature = hex(&key.sign(payload.as_bytes()).to_bytes());
     Ok((SignedJob { payload, signature }, trust))

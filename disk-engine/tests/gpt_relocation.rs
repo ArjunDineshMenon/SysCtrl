@@ -69,6 +69,70 @@ fn fixture() -> (tempfile::TempDir, std::path::PathBuf, Vec<u8>, String) {
     let id = gpt::guid(&[1; 16]);
     (dir, path, disk, id)
 }
+
+#[test]
+fn new_gpt_partition_creation_preserves_existing_entries_and_resumes_metadata() {
+    let (dir, path, mut before, _) = fixture();
+    // Expand only a generated fixture, then rebuild reciprocal GPT headers.
+    let old_total = before.len() / SECTOR;
+    let entries = before[2 * SECTOR..2 * SECTOR + 16384].to_vec();
+    let mut primary = before[SECTOR..2 * SECTOR].to_vec();
+    let total = 128 * 1024 * 1024 / SECTOR;
+    before.resize(total * SECTOR, 0);
+    before[old_total * SECTOR - SECTOR..old_total * SECTOR].fill(0);
+    before[458..462].copy_from_slice(&((total - 1) as u32).to_le_bytes());
+    primary[32..40].copy_from_slice(&((total - 1) as u64).to_le_bytes());
+    primary[48..56].copy_from_slice(&((total - 34) as u64).to_le_bytes());
+    primary[16..20].fill(0);
+    let crc = crc32(&primary[..92]);
+    primary[16..20].copy_from_slice(&crc.to_le_bytes());
+    let mut backup = primary.clone();
+    backup[24..32].copy_from_slice(&((total - 1) as u64).to_le_bytes());
+    backup[32..40].copy_from_slice(&1u64.to_le_bytes());
+    backup[72..80].copy_from_slice(&((total - 33) as u64).to_le_bytes());
+    backup[16..20].fill(0);
+    let crc = crc32(&backup[..92]);
+    backup[16..20].copy_from_slice(&crc.to_le_bytes());
+    before[SECTOR..2 * SECTOR].copy_from_slice(&primary);
+    before[(total - 1) * SECTOR..total * SECTOR].copy_from_slice(&backup);
+    before[(total - 33) * SECTOR..(total - 33) * SECTOR + entries.len()].copy_from_slice(&entries);
+    fs::write(&path, &before).unwrap();
+    let guid = "77777777-7777-7777-7777-777777777777";
+    let mut image = SafeImage::open(&path).unwrap();
+    let plan = gpt::plan_create(
+        &mut image,
+        512,
+        guid,
+        16 * 1024 * 1024,
+        32 * 1024 * 1024,
+        "Archive",
+    )
+    .unwrap();
+    let error =
+        transaction::apply_metadata(&mut image, &plan.patches, &plan.original_sha256, |at| {
+            if at == CommitCheckpoint::MetadataWritten(1) {
+                Err(EngineError::Interrupted("partial GPT creation".into()))
+            } else {
+                Ok(())
+            }
+        });
+    assert!(error.is_err());
+    transaction::apply_metadata(&mut image, &plan.patches, &plan.original_sha256, |_| Ok(()))
+        .unwrap();
+    let layout = gpt::inspect(&mut image, 512).unwrap();
+    assert_eq!(layout.partitions.len(), 3);
+    let created = layout.partitions.iter().find(|p| p.id == guid).unwrap();
+    assert_eq!(created.first_lba, 32768);
+    assert_eq!(created.last_lba, 98303);
+    assert_eq!(
+        image
+            .read_at((START * SECTOR) as u64, LENGTH * SECTOR)
+            .unwrap(),
+        before[START * SECTOR..(START + LENGTH) * SECTOR]
+    );
+    drop(image);
+    drop(dir);
+}
 fn assert_moved(path: &std::path::Path, before: &[u8], id: &str) {
     let mut image = SafeImage::open(path).unwrap();
     let layout = gpt::inspect(&mut image, 512).unwrap();

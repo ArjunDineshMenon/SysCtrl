@@ -42,6 +42,10 @@ The existing elevated disposable-VHD test stays ignored on this laptop. Passing 
 
 ## Next engineering milestone
 
+2026-10-13 checkpoint: the native recovery worker now has a durable sequential executor, signed-job loading, GPT creation/relocation, fixed NTFS operations, and persistent boot preparation/restoration code. The image/executor/signing suite passes 23 tests; executor OS responses are mocks. A static-runtime worker builds. Microsoft evaluation media matches the published SHA256, and QEMU/ADK/WinPE tools are prepared locally. The complete VM restart workflow has not yet passed.
+
+The current Windows VM executor requires an offline target and a journal on a different untouched internal disk or optional USB. This avoids mounting a partly moved NTFS volume during recovery. Same-disk raw checkpoint storage is still an implementation milestone, not a universal USB requirement. Production physical writes remain disabled; this checkpoint must not be advertised as complete disk management.
+
 The provider refactor now uses immutable source/destination chunk manifests, two scratch banks, and full checkpoint verification only at startup/resumption and completion. The completion marker is a redundant journal. Signing, storage-range rejection and torn-record tests bring the image/signing suite to 18 passing tests. Windows API compilation is recorded separately from real NTFS or boot validation. Physical execution remains restricted to QEMU WinPE while integration proceeds.
 
 Implement a tested offline Windows volume adapter with current supported-size discovery, exclusive locking, NTFS shrink/grow/format, hibernation/encryption refusal and per-operation results. Then integrate the mover with an authenticated recovery job, persistent recovery boot management and completion verification in disposable bootable VMs. Do not expose physical relocation merely by opening a raw disk handle in the current file prototype.

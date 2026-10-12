@@ -1,0 +1,112 @@
+$ErrorActionPreference='Stop'
+Set-StrictMode -Version 3.0
+$ProgressPreference='SilentlyContinue'
+$PSModuleAutoLoadingPreference='None'
+[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
+Import-Module ($PSHOME+'\Modules\Microsoft.PowerShell.Management\Microsoft.PowerShell.Management.psd1')
+Import-Module ($PSHOME+'\Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1')
+Import-Module ($PSHOME+'\Modules\CimCmdlets\CimCmdlets.psd1')
+Import-Module ($PSHOME+'\Modules\Storage\Storage.psd1')
+$r=[Console]::In.ReadToEnd()|ConvertFrom-Json
+function Guid-Text($v){([Guid]::Parse([string]$v)).ToString('D').ToLowerInvariant()}
+function Recovery {Test-Path -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\MiniNT'}
+function Qemu {$b=Get-ItemProperty -LiteralPath 'HKLM:\HARDWARE\DESCRIPTION\System\BIOS';([string]$b.SystemManufacturer -match '^(QEMU|Bochs)$') -and ([string]$b.SystemProductName -match '(QEMU|Standard PC|Bochs)')}
+function Require-Qemu {if(-not(Qemu)){throw 'Recovery boot writes are restricted to the disposable QEMU VM.'};if(-not([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){throw 'Administrator permission is required.'}}
+function Bcd($arguments){& "$env:SystemRoot\System32\bcdedit.exe" @arguments | Out-Null;if($LASTEXITCODE-ne 0){throw 'Boot configuration command failed.'}}
+function Checked-Process($exe,$arguments){& $exe @arguments | Out-Null;if($LASTEXITCODE-ne 0){throw ('Recovery preparation command failed: '+[IO.Path]::GetFileName($exe))}}
+function Describe-Boot {
+    $open=CimCmdlets\Invoke-CimMethod -Namespace root/WMI -ClassName BcdStore -MethodName OpenStore -Arguments @{File=''}
+    if(-not $open.ReturnValue){throw 'BCD store could not be opened'}
+    $opened=CimCmdlets\Invoke-CimMethod -InputObject $open.Store -MethodName OpenObject -Arguments @{Id='{9dea862c-5cdd-4e70-acc1-f32b344d4795}'}
+    if(-not $opened.ReturnValue){throw 'Boot manager object unavailable'}
+    $default=CimCmdlets\Invoke-CimMethod -InputObject $opened.Object -MethodName GetElement -Arguments @{Type=[uint32]0x23000003}
+    $timeout=CimCmdlets\Invoke-CimMethod -InputObject $opened.Object -MethodName GetElement -Arguments @{Type=[uint32]0x25000004}
+    if(-not $default.ReturnValue -or -not $timeout.ReturnValue){throw 'Original boot preferences cannot be verified'}
+    return @{qemu=(Qemu);recovery=(Recovery);default_entry=(Guid-Text $default.Element.Id);timeout=[uint32]$timeout.Element.Integer}
+}
+function Storage-Root($job) {
+    if([string]$job.job_id -cnotmatch '^[a-fA-F0-9]{32}$'){throw 'Invalid recovery job identifier'}
+    $disks=@(Storage\Get-Disk|Where-Object {$_.PartitionStyle-eq 'GPT' -and (Guid-Text $_.Guid)-eq (Guid-Text $job.storage.disk_guid)})
+    if($disks.Count-ne 1){throw 'Recovery storage disk missing or ambiguous'}
+    $parts=@(Storage\Get-Partition -DiskNumber $disks[0].Number|Where-Object {(Guid-Text $_.Guid)-eq (Guid-Text $job.storage.partition_guid)})
+    if($parts.Count-ne 1){throw 'Recovery storage partition missing or ambiguous'}
+    $p=$parts[0];if([uint64]$p.Offset-ne [uint64]$job.storage.range.offset -or [uint64]$p.Size-ne [uint64]$job.storage.range.length){throw 'Recovery storage geometry changed'}
+    $v=$p|Storage\Get-Volume;if($v.FileSystem-ne 'NTFS' -or $v.HealthStatus-ne 'Healthy'){throw 'Recovery storage must be a healthy NTFS volume'}
+    if(-not $p.DriveLetter){Require-Qemu;$used=@(Storage\Get-Partition|Where-Object{$_.DriveLetter}|ForEach-Object{[string]$_.DriveLetter});$letter=@('S','T','U','V','W','R','Q','P')|Where-Object{$_-notin $used}|Select-Object -First 1;if(-not $letter){throw 'No temporary recovery storage letter is free'};$p|Storage\Add-PartitionAccessPath -AccessPath ($letter+':\') | Out-Null;$p=Storage\Get-Partition -DiskNumber $p.DiskNumber -PartitionNumber $p.PartitionNumber}
+    $root=([string]$p.DriveLetter)+':\.SysCtrl\RecoveryJobs\'+[string]$job.job_id
+    if(Test-Path -LiteralPath $root){$item=Get-Item -LiteralPath $root -Force;if($item.Attributes-band [IO.FileAttributes]::ReparsePoint){throw 'Recovery directories cannot be reparse points'}}
+    return $root
+}
+function Windows-Root($job) {
+    $parts=@(Storage\Get-Partition|Where-Object{(Guid-Text $_.Guid)-eq (Guid-Text $job.boot.windows_partition_guid)})
+    if($parts.Count-ne 1){throw 'Windows partition missing or ambiguous'};$p=$parts[0]
+    if(-not $p.DriveLetter){$used=@(Storage\Get-Partition|ForEach-Object{[string]$_.DriveLetter});$letter=@('W','V','U','T')|Where-Object{$_-notin $used}|Select-Object -First 1;if(-not $letter){throw 'No temporary Windows letter is free'};$p|Storage\Add-PartitionAccessPath -AccessPath ($letter+':\') | Out-Null;$p=Storage\Get-Partition -DiskNumber $p.DiskNumber -PartitionNumber $p.PartitionNumber}
+    return ([string]$p.DriveLetter)+':\Windows'
+}
+function Verify-Windows($job) {
+    $windows=Windows-Root $job
+    if(-not [IO.File]::Exists($windows+'\System32\winload.efi') -or -not [IO.File]::Exists($windows+'\System32\Config\SYSTEM')){throw 'Windows boot files are missing'}
+    # Partition GUIDs survive movement. Rebind the existing Windows loader to
+    # its observed volume instead of recreating every boot-manager setting.
+    Bcd @('/set',('{'+(Guid-Text $job.boot.original_default)+'}'),'device',('partition='+$windows.Substring(0,2)))
+    Bcd @('/set',('{'+(Guid-Text $job.boot.original_default)+'}'),'osdevice',('partition='+$windows.Substring(0,2)))
+    $registered=@(Storage\Get-Partition|Where-Object{(Guid-Text $_.GptType)-eq 'de94bba4-06d1-4d40-a16a-bfd50179d6ac'})
+    $locations=@()
+    foreach($p in $registered){$v=$p|Storage\Get-Volume -ErrorAction SilentlyContinue;if($v -and [IO.File]::Exists(([string]$v.Path).TrimEnd('\')+'\Recovery\WindowsRE\Winre.wim')){$locations+=([string]$v.Path).TrimEnd('\')+'\Recovery\WindowsRE'}}
+    if($locations.Count-ne 1){throw 'WinRE image location is missing or ambiguous; normal boot remains blocked'}
+    $reagent=$windows+'\System32\reagentc.exe'
+    Checked-Process $reagent @('/setreimage','/path',$locations[0],'/target',$windows)
+    Checked-Process $reagent @('/info','/target',$windows)
+    $configuration=$windows+'\System32\Recovery\ReAgent.xml'
+    if(-not [IO.File]::Exists($configuration)){throw 'WinRE registration readback is absent'}
+    [xml]$registration=[IO.File]::ReadAllText($configuration)
+    if(-not $registration.WindowsRE.WinreLocation.path -or [string]$registration.WindowsRE.WinreLocation.path -notmatch 'Recovery\\WindowsRE'){throw 'WinRE registration does not reference its recovery folder'}
+}
+if($r.mode-eq 'describe'){Describe-Boot|ConvertTo-Json -Compress;exit 0}
+Require-Qemu
+$job=$r.job;$entry='{'+(Guid-Text $job.boot.recovery_entry)+'}';$original='{'+(Guid-Text $job.boot.original_default)+'}'
+$root=Storage-Root $job
+switch([string]$r.mode) {
+ 'locate_storage' {$root|ConvertTo-Json -Compress;exit 0}
+ 'prepare' {
+    if(Recovery){throw 'Prepare the recovery image from the running disposable Windows VM'}
+    $before=Describe-Boot;if($before.default_entry-ne (Guid-Text $job.boot.original_default)-or $before.timeout-ne [uint32]$job.boot.original_timeout){throw 'Boot preferences changed since review'}
+    if(Test-Path -LiteralPath ($root+'\boot.wim')){throw 'A new recovery job directory is required'}
+    $base=[IO.Path]::GetFullPath([string]$r.base_directory);$worker=[IO.Path]::GetFullPath([string]$r.worker_path)
+    foreach($file in @($base+'\sources\boot.wim',$base+'\Boot\boot.sdi',$worker)){if(-not [IO.File]::Exists($file)){throw 'Prepared Microsoft recovery image or native worker is missing'}}
+    New-Item -ItemType Directory -Path $root -Force|Out-Null
+    Checked-Process "$env:SystemRoot\System32\icacls.exe" @($root,'/inheritance:r','/grant:r','*S-1-5-18:(OI)(CI)F','*S-1-5-32-544:(OI)(CI)F')
+    Copy-Item -LiteralPath ($base+'\sources\boot.wim') -Destination ($root+'\boot.wim');Copy-Item -LiteralPath ($base+'\Boot\boot.sdi') -Destination ($root+'\boot.sdi')
+    $mount=$root+'\mount';New-Item -ItemType Directory -Path $mount -Force|Out-Null;$mounted=$false
+    try {
+      Checked-Process "$env:SystemRoot\System32\dism.exe" @('/Mount-Image',('/ImageFile:'+$root+'\boot.wim'),'/Index:1',('/MountDir:'+$mount));$mounted=$true
+      $bin=$mount+'\Windows\System32\SysCtrl';New-Item -ItemType Directory -Path $bin -Force|Out-Null;Copy-Item -LiteralPath $worker -Destination ($bin+'\worker.exe')
+      [IO.File]::WriteAllText($bin+'\trust.json',($r.trust|ConvertTo-Json -Depth 12 -Compress),[Text.UTF8Encoding]::new($false))
+      if(-not [IO.File]::Exists($bin+'\offline-all.xml')){throw 'Prepared base image lacks verified OfflineAll startup policy'}
+      [IO.File]::WriteAllText($bin+'\launch-recovery.cmd',"@echo off`r`n%SYSTEMROOT%\System32\SysCtrl\worker.exe probe-qemu-context`r`nif errorlevel 1 goto failed`r`nwpeinit -unattend:%SYSTEMROOT%\System32\SysCtrl\offline-all.xml`r`n%SYSTEMROOT%\System32\SysCtrl\worker.exe run-recovery`r`n:failed`r`necho Recovery execution stopped. Keep this environment open to preserve recovery.`r`npause`r`ngoto failed`r`n",[Text.Encoding]::ASCII)
+      [IO.File]::WriteAllText($mount+'\Windows\System32\winpeshl.ini',"[LaunchApps]`r`n%SYSTEMROOT%\System32\cmd.exe, /c %SYSTEMROOT%\System32\SysCtrl\launch-recovery.cmd`r`n",[Text.Encoding]::ASCII)
+      Checked-Process "$env:SystemRoot\System32\dism.exe" @('/Unmount-Image',('/MountDir:'+$mount),'/Commit');$mounted=$false
+    } finally {if($mounted){& "$env:SystemRoot\System32\dism.exe" /Unmount-Image (('/MountDir:')+$mount) /Discard | Out-Null}}
+    Bcd @('/export',($root+'\original-bcd.backup'))
+    $options='{'+([Guid]::NewGuid().ToString('D'))+'}'
+    Bcd @('/create',$options,'/d','SysCtrl recovery storage','/device')
+    Bcd @('/set',$options,'ramdisksdidevice',('partition='+$root.Substring(0,2)))
+    Bcd @('/set',$options,'ramdisksdipath',($root.Substring(2)+'\boot.sdi'))
+    Bcd @('/create',$entry,'/d','SysCtrl disk recovery','/application','osloader')
+    $device='ramdisk=['+$root.Substring(0,2)+']'+$root.Substring(2)+'\boot.wim,'+$options
+    foreach($element in @('device','osdevice')){Bcd @('/set',$entry,$element,$device)}
+    Bcd @('/set',$entry,'path','\Windows\System32\winload.efi');Bcd @('/set',$entry,'systemroot','\Windows');Bcd @('/set',$entry,'winpe','yes');Bcd @('/set',$entry,'detecthal','yes');Bcd @('/displayorder',$entry,'/addlast')
+    @{root=$root;boot_wim_sha256=(Get-FileHash -LiteralPath ($root+'\boot.wim') -Algorithm SHA256).Hash.ToLowerInvariant();worker_sha256=(Get-FileHash -LiteralPath $worker -Algorithm SHA256).Hash.ToLowerInvariant();recovery_entry=(Guid-Text $job.boot.recovery_entry);ramdisk_options=(Guid-Text $options)}|ConvertTo-Json -Compress;exit 0
+ }
+ 'schedule' {
+    if(Recovery){throw 'Scheduling requires the running Windows VM'}
+    if([string]$r.prepared.root-cne $root -or (Get-FileHash -LiteralPath ($root+'\boot.wim') -Algorithm SHA256).Hash.ToLowerInvariant()-cne [string]$r.prepared.boot_wim_sha256){throw 'Prepared recovery image changed'}
+    $before=Describe-Boot;if($before.default_entry-ne (Guid-Text $job.boot.original_default)){throw 'Boot default changed before scheduling'}
+    Bcd @('/default',$entry);Bcd @('/timeout','0');$after=Describe-Boot;if($after.default_entry-ne (Guid-Text $job.boot.recovery_entry)){throw 'Persistent recovery boot readback failed'}
+    $true|ConvertTo-Json -Compress;exit 0
+ }
+ 'verify' {if(-not(Recovery)){throw 'Offline boot verification requires recovery'};Verify-Windows $job;$true|ConvertTo-Json -Compress;exit 0}
+ 'restore' {if(-not(Recovery)){throw 'Automatic boot restoration requires recovery'};Verify-Windows $job;Bcd @('/default',$original);Bcd @('/timeout',([string]$job.boot.original_timeout));$after=Describe-Boot;if($after.default_entry-ne (Guid-Text $job.boot.original_default)){throw 'Normal boot readback failed'};$true|ConvertTo-Json -Compress;exit 0}
+ 'cancel' {if(Recovery){throw 'Cancel before recovery execution from Windows'};Bcd @('/default',$original);Bcd @('/timeout',([string]$job.boot.original_timeout));Bcd @('/delete',$entry);Bcd @('/delete',('{'+(Guid-Text $r.prepared.ramdisk_options)+'}'));$true|ConvertTo-Json -Compress;exit 0}
+ default {throw 'Unsupported recovery boot request'}
+}

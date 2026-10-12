@@ -1,13 +1,16 @@
 //! Experimental disk-image engine. The public file provider deliberately rejects
 //! device handles: this crate does not authorize or implement physical disk writes.
+pub mod boot;
 pub mod copy;
 pub mod durable;
 pub mod gpt;
 pub mod job;
 pub mod provider;
+pub mod recovery;
 pub mod transaction;
 pub mod windows_device;
 pub mod windows_storage;
+pub mod windows_worker;
 
 pub use copy::{
     run_move, run_move_with_checkpoint, Checkpoint, CopyPaths, CopyReport, EngineError, MoveSpec,

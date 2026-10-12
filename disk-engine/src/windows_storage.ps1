@@ -23,7 +23,7 @@ function Target-Disk {
     $disks = @(Storage\Get-Disk | Where-Object { $_.PartitionStyle -eq 'GPT' -and (Canonical-Guid $_.Guid) -eq $id })
     if ($disks.Count -ne 1) { throw 'Disk identity is missing or ambiguous.' }
     $d = $disks[0]
-    if ($d.IsOffline -or $d.IsReadOnly -or $d.IsClustered -or $d.HealthStatus -ne 'Healthy' -or $d.BusType -in @('Spaces','RAID') -or $d.LogicalSectorSize -notin @(512,4096)) { throw 'Unsupported disk, driver or sector layout.' }
+    if (($d.IsOffline -and $r.mode -notin @('inspect','online','offline')) -or $d.IsReadOnly -or $d.IsClustered -or $d.HealthStatus -ne 'Healthy' -or $d.BusType -in @('Spaces','RAID') -or $d.LogicalSectorSize -notin @(512,4096)) { throw 'Unsupported disk, driver or sector layout.' }
     return $d
 }
 function Target-Partition($disk) {
@@ -55,7 +55,7 @@ function Healthy-Volume($partition) {
 function Snapshot($disk) {
     $volumes=@()
     foreach($p in @(Storage\Get-Partition -DiskNumber $disk.Number)) {
-        $v=$null; try {$v=$p | Storage\Get-Volume} catch {}
+        $v=$null; if(-not $disk.IsOffline) {try {$v=$p | Storage\Get-Volume} catch {}}
         $bounds=$null
         if ($r.mode -eq 'inspect' -and $r.assess_partition -and (Canonical-Guid $p.Guid) -eq (Canonical-Guid $r.assess_partition) -and $v -and $v.FileSystem -eq 'NTFS') { $bounds=$p | Storage\Get-PartitionSupportedSize }
         # MSFT_Partition exposes the GPT flags as individual booleans. Preserve
@@ -63,13 +63,15 @@ function Snapshot($disk) {
         [uint64]$attributes=0
         if($p.IsReadOnly){$attributes=$attributes -bor [uint64]0x1000000000000000}
         if($p.IsHidden){$attributes=$attributes -bor [uint64]0x4000000000000000}
-        if($p.NoDefaultDriveLetter){$attributes=$attributes -bor [uint64]0x8000000000000000}
+        if($p.NoDefaultDriveLetter){$attributes=$attributes -bor [uint64]::Parse('8000000000000000',[Globalization.NumberStyles]::HexNumber)}
         $volumes+=@{partition=@{guid=(Canonical-Guid $p.Guid);type_guid=(Canonical-Guid $p.GptType);offset=[uint64]$p.Offset;size=[uint64]$p.Size;attributes=$attributes};path=$(if($v){[string]$v.Path}else{$null});filesystem=$(if($v){[string]$v.FileSystem}else{$null});health=$(if($v){[string]$v.HealthStatus}else{'Unknown'});encryption=$(if($v){Encryption $v}else{'unknown'});hibernated=$(if($v){Hibernated $v}else{$true});volume_size=$(if($v){[uint64]$v.Size}else{$null});min_size=$(if($bounds){[uint64]$bounds.SizeMin}else{$null});max_size=$(if($bounds){[uint64]$bounds.SizeMax}else{$null})}
     }
-    return @{disk=@{guid=(Canonical-Guid $disk.Guid);size=[uint64]$disk.Size;logical_sector=[uint32]$disk.LogicalSectorSize;serial=$(if($disk.SerialNumber){([string]$disk.SerialNumber).Trim()}else{$null})};number=[uint32]$disk.Number;volumes=$volumes;recovery=(Is-Recovery);qemu=(Is-Qemu)}
+    return @{disk=@{guid=(Canonical-Guid $disk.Guid);size=[uint64]$disk.Size;logical_sector=[uint32]$disk.LogicalSectorSize;serial=$(if($disk.SerialNumber){([string]$disk.SerialNumber).Trim()}else{$null})};number=[uint32]$disk.Number;volumes=$volumes;recovery=(Is-Recovery);qemu=(Is-Qemu);offline=[bool]$disk.IsOffline}
 }
 $disk=Target-Disk
 switch ([string]$r.mode) {
+    'offline' {Require-Recovery;if(-not $disk.IsOffline){Storage\Set-Disk -InputObject $disk -IsOffline $true};$fresh=Target-Disk;if(-not $fresh.IsOffline){throw 'Exclusive offline disk readback failed'};@{verified=$true;message='Target disk is offline.'}|ConvertTo-Json -Compress;exit 0}
+    'online' {Require-Recovery;if($disk.IsOffline){Storage\Set-Disk -InputObject $disk -IsOffline $false};$fresh=Target-Disk;if($fresh.IsOffline){throw 'Disk online readback failed'};@{verified=$true;message='Target disk is online.'}|ConvertTo-Json -Compress;exit 0}
     'inspect' { Snapshot $disk | ConvertTo-Json -Depth 12 -Compress; exit 0 }
     'resize' {
         Require-Recovery; $p=Target-Partition $disk; $v=Healthy-Volume $p

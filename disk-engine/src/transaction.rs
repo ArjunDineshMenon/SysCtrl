@@ -151,57 +151,7 @@ pub fn execute_provider(
         return Err(bad("Completion evidence does not match the approved plan"));
     }
     checkpoint(CommitCheckpoint::DataVerified)?;
-    // Normalizing only metadata ranges back to their pre-commit bytes must
-    // reproduce the exact post-copy digest. This permits resuming torn metadata
-    // writes without accepting changes elsewhere in the image.
-    for (i, p) in plan.patches.iter().enumerate() {
-        if p.before.len() != p.after.len()
-            || p.before.is_empty()
-            || p.offset
-                .checked_add(p.before.len() as u64)
-                .is_none_or(|end| end > image.len())
-            || plan.patches[..i].iter().any(|q| {
-                p.offset < q.offset + q.before.len() as u64
-                    && q.offset < p.offset + p.before.len() as u64
-            })
-        {
-            return Err(bad("Invalid metadata patch geometry"));
-        }
-    }
-    let mut digest = Sha256::new();
-    for (start, length) in image.integrity_ranges() {
-        let mut offset = start;
-        while offset < start + length {
-            let mut bytes =
-                image.read_at(offset, (start + length - offset).min(1024 * 1024) as usize)?;
-            for patch in &plan.patches {
-                let first = offset.max(patch.offset);
-                let end =
-                    (offset + bytes.len() as u64).min(patch.offset + patch.before.len() as u64);
-                if first < end {
-                    bytes[(first - offset) as usize..(end - offset) as usize].copy_from_slice(
-                        &patch.before
-                            [(first - patch.offset) as usize..(end - patch.offset) as usize],
-                    );
-                }
-            }
-            digest.update(&bytes);
-            offset += bytes.len() as u64;
-        }
-    }
-    if format!("{:x}", digest.finalize()) != copied.image_sha256 {
-        return Err(bad("Image changed outside the approved metadata patches"));
-    }
-    for (i, patch) in plan.patches.iter().enumerate() {
-        image.write_at(patch.offset, &patch.after)?;
-        checkpoint(CommitCheckpoint::MetadataWritten(i))?;
-        image.sync()?;
-        checkpoint(CommitCheckpoint::MetadataSynced(i))?;
-        if image.read_at(patch.offset, patch.after.len())? != patch.after {
-            return Err(bad("Metadata verification failed"));
-        }
-        checkpoint(CommitCheckpoint::MetadataVerified(i))?;
-    }
+    apply_metadata(image, &plan.patches, &copied.image_sha256, &mut checkpoint)?;
     let final_layout = gpt::inspect(image, plan.layout.sector_size)?;
     let moved = final_layout
         .partitions
@@ -217,7 +167,7 @@ pub fn execute_provider(
         ));
     }
     Ok(JobResult {
-        image_only: true,
+        image_only: !plan.image.canonical_path.starts_with("gpt:"),
         data_verified: true,
         gpt_verified: true,
         ntfs_boot_records_verified: true,
@@ -225,4 +175,66 @@ pub fn execute_provider(
         partition_id: plan.partition_id.clone(),
         target_offset: plan.spec.target_offset,
     })
+}
+
+/// Commits approved metadata using byte-normalized pre-write proof. Every patch
+/// is flushed and reread; a persisted caller intent must precede this function.
+pub fn apply_metadata(
+    image: &mut impl BlockDevice,
+    patches: &[gpt::Patch],
+    expected_digest: &str,
+    mut checkpoint: impl FnMut(CommitCheckpoint) -> Result<()>,
+) -> Result<()> {
+    // Normalizing only metadata ranges back to their pre-commit bytes must
+    // reproduce the exact post-copy digest. This permits resuming torn metadata
+    // writes without accepting changes elsewhere in the image.
+    for (i, p) in patches.iter().enumerate() {
+        if p.before.len() != p.after.len()
+            || p.before.is_empty()
+            || p.offset
+                .checked_add(p.before.len() as u64)
+                .is_none_or(|end| end > image.len())
+            || patches[..i].iter().any(|q| {
+                p.offset < q.offset + q.before.len() as u64
+                    && q.offset < p.offset + p.before.len() as u64
+            })
+        {
+            return Err(bad("Invalid metadata patch geometry"));
+        }
+    }
+    let mut digest = Sha256::new();
+    for (start, length) in image.integrity_ranges() {
+        let mut offset = start;
+        while offset < start + length {
+            let mut bytes =
+                image.read_at(offset, (start + length - offset).min(1024 * 1024) as usize)?;
+            for patch in patches {
+                let first = offset.max(patch.offset);
+                let end =
+                    (offset + bytes.len() as u64).min(patch.offset + patch.before.len() as u64);
+                if first < end {
+                    bytes[(first - offset) as usize..(end - offset) as usize].copy_from_slice(
+                        &patch.before
+                            [(first - patch.offset) as usize..(end - patch.offset) as usize],
+                    );
+                }
+            }
+            digest.update(&bytes);
+            offset += bytes.len() as u64;
+        }
+    }
+    if format!("{:x}", digest.finalize()) != expected_digest {
+        return Err(bad("Image changed outside the approved metadata patches"));
+    }
+    for (i, patch) in patches.iter().enumerate() {
+        image.write_at(patch.offset, &patch.after)?;
+        checkpoint(CommitCheckpoint::MetadataWritten(i))?;
+        image.sync()?;
+        checkpoint(CommitCheckpoint::MetadataSynced(i))?;
+        if image.read_at(patch.offset, patch.after.len())? != patch.after {
+            return Err(bad("Metadata verification failed"));
+        }
+        checkpoint(CommitCheckpoint::MetadataVerified(i))?;
+    }
+    Ok(())
 }

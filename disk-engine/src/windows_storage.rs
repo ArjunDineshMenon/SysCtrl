@@ -26,10 +26,17 @@ pub struct Snapshot {
     pub volumes: Vec<Volume>,
     pub recovery: bool,
     pub qemu: bool,
+    pub offline: bool,
 }
 #[derive(Serialize)]
 #[serde(tag = "mode", rename_all = "snake_case")]
 pub enum Request {
+    Offline {
+        disk_guid: String,
+    },
+    Online {
+        disk_guid: String,
+    },
     Inspect {
         disk_guid: String,
         assess_partition: Option<String>,
@@ -90,6 +97,12 @@ pub fn system_directory() -> Result<PathBuf, EngineError> {
     }
 }
 pub fn invoke<T: serde::de::DeserializeOwned>(request: &Request) -> Result<T, EngineError> {
+    invoke_fixed(include_str!("windows_storage.ps1"), request)
+}
+pub(crate) fn invoke_fixed<T: serde::de::DeserializeOwned>(
+    script: &str,
+    request: &impl Serialize,
+) -> Result<T, EngineError> {
     use std::{
         io::Write,
         process::{Command, Stdio},
@@ -125,7 +138,7 @@ pub fn invoke<T: serde::de::DeserializeOwned>(request: &Request) -> Result<T, En
         .stdin
         .take()
         .ok_or_else(|| EngineError::Invalid("Missing storage input".into()))?;
-    input.write_all(base64(include_str!("windows_storage.ps1").as_bytes()).as_bytes())?;
+    input.write_all(base64(script.as_bytes()).as_bytes())?;
     input.write_all(b"\n")?;
     serde_json::to_writer(&mut input, request).map_err(|e| EngineError::Invalid(e.to_string()))?;
     drop(input);

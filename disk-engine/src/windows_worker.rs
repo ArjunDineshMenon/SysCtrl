@@ -1,0 +1,523 @@
+#[cfg(windows)]
+mod native {
+    use crate::{
+        boot,
+        durable::Journal,
+        gpt,
+        job::{Operation, VerifiedJob},
+        provider::BlockDevice,
+        recovery::{Backend, OperationResult, Status},
+        transaction,
+        windows_device::{ReadOnlyDisk, WindowsDisk},
+        windows_storage::{self, Request, Snapshot},
+        EngineError,
+    };
+    use serde::Deserialize;
+    use std::{
+        fs,
+        path::{Path, PathBuf},
+    };
+    fn bad(s: impl Into<String>) -> EngineError {
+        EngineError::RecoveryRequired(s.into())
+    }
+    #[derive(Deserialize)]
+    struct Readback {
+        verified: bool,
+        message: String,
+    }
+    pub struct WindowsBackend {
+        root: PathBuf,
+    }
+    impl WindowsBackend {
+        pub fn new(root: PathBuf) -> Self {
+            Self { root }
+        }
+        fn snapshot(&self, approval: &VerifiedJob) -> Result<Snapshot, EngineError> {
+            let snapshot = windows_storage::inspect(&approval.job().disk.guid, None)?;
+            if snapshot.disk != approval.job().disk || !snapshot.recovery || !snapshot.qemu {
+                return Err(bad("Approved recovery VM or disk identity changed"));
+            }
+            Ok(snapshot)
+        }
+        fn step_directory(&self, index: usize) -> Result<PathBuf, EngineError> {
+            let path = self.root.join(format!("operation-{index:04}"));
+            if !path.exists() {
+                fs::create_dir(&path)?;
+            }
+            crate::copy::checked_path(&path, false)?;
+            Ok(path)
+        }
+        fn refresh(&self, approval: &VerifiedJob) -> Result<(), EngineError> {
+            self.online(approval)?;
+            let response: Readback = windows_storage::invoke(&Request::Refresh {
+                disk_guid: approval.job().disk.guid.clone(),
+            })?;
+            if !response.verified {
+                return Err(bad(response.message));
+            }
+            Ok(())
+        }
+        fn online(&self, approval: &VerifiedJob) -> Result<(), EngineError> {
+            let result: Readback = windows_storage::invoke(&Request::Online {
+                disk_guid: approval.job().disk.guid.clone(),
+            })?;
+            if !result.verified {
+                return Err(bad(result.message));
+            }
+            Ok(())
+        }
+        fn offline(&self, approval: &VerifiedJob) -> Result<(), EngineError> {
+            let result: Readback = windows_storage::invoke(&Request::Offline {
+                disk_guid: approval.job().disk.guid.clone(),
+            })?;
+            if !result.verified {
+                return Err(bad(result.message));
+            }
+            Ok(())
+        }
+    }
+    impl Backend for WindowsBackend {
+        fn preflight(
+            &mut self,
+            approval: &VerifiedJob,
+            status: &Status,
+        ) -> Result<(), EngineError> {
+            if approval.job().storage.disk_guid == approval.job().disk.guid {
+                return Err(bad("Same-disk raw checkpoint storage is not implemented. This VM milestone requires an untouched separate internal disk or optional USB."));
+            }
+            let mut snapshot = self.snapshot(approval)?;
+            let mut expected = approval.job().baseline.clone();
+            for operation in &approval.job().operations[..status.operation_index] {
+                match operation {
+                    Operation::Resize {
+                        partition_guid,
+                        size,
+                        ..
+                    } => {
+                        expected
+                            .iter_mut()
+                            .find(|p| p.guid == *partition_guid)
+                            .ok_or_else(|| bad("Verified resize identity missing"))?
+                            .size = *size
+                    }
+                    Operation::Move {
+                        partition_guid, to, ..
+                    } => {
+                        expected
+                            .iter_mut()
+                            .find(|p| p.guid == *partition_guid)
+                            .ok_or_else(|| bad("Verified move identity missing"))?
+                            .offset = *to
+                    }
+                    Operation::Create {
+                        partition_guid,
+                        offset,
+                        size,
+                        ..
+                    } => expected.push(crate::job::Partition {
+                        guid: partition_guid.clone(),
+                        type_guid: "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7".into(),
+                        offset: *offset,
+                        size: *size,
+                        attributes: 0,
+                    }),
+                }
+            }
+            if status.active_move.is_some()
+                || (status.active_create.is_some() && !status.creation_metadata_verified)
+            {
+                if !snapshot.offline {
+                    return Err(bad("An unfinished raw operation must remain offline; the prepared image's OfflineAll policy was not applied."));
+                }
+                return Ok(());
+            }
+            // Before remounting, validate reciprocal GPT and all unaffected
+            // geometry. Only an in-progress resize may already have its new size.
+            let mut raw = ReadOnlyDisk::open(snapshot.number)?;
+            let layout = gpt::inspect(&mut raw, snapshot.disk.logical_sector)?;
+            if status.creation_metadata_verified {
+                if let Some(Operation::Create {
+                    partition_guid,
+                    offset,
+                    size,
+                    ..
+                }) = approval.job().operations.get(status.operation_index)
+                {
+                    expected.push(crate::job::Partition {
+                        guid: partition_guid.clone(),
+                        type_guid: "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7".into(),
+                        offset: *offset,
+                        size: *size,
+                        attributes: 0,
+                    });
+                }
+            }
+            if layout.partitions.len() != expected.len()
+                || expected.iter().any(|p| {
+                    !layout.partitions.iter().any(|q| {
+                        let approved_size = if status.writes_started {
+                            if let Some(Operation::Resize {
+                                partition_guid,
+                                size,
+                                ..
+                            }) = approval.job().operations.get(status.operation_index)
+                            {
+                                if *partition_guid == p.guid {
+                                    Some(*size)
+                                } else {
+                                    None
+                                }
+                            } else {
+                                None
+                            }
+                        } else {
+                            None
+                        };
+                        q.id == p.guid
+                            && q.type_id == p.type_guid
+                            && q.attributes == p.attributes
+                            && q.first_lba * u64::from(layout.sector_size) == p.offset
+                            && ((q.last_lba - q.first_lba + 1) * u64::from(layout.sector_size)
+                                == p.size
+                                || approved_size
+                                    == Some(
+                                        (q.last_lba - q.first_lba + 1)
+                                            * u64::from(layout.sector_size),
+                                    ))
+                    })
+                })
+            {
+                return Err(bad(
+                    "Recovery layout differs from the approved before/after geometry",
+                ));
+            }
+            drop(raw);
+            if snapshot.offline {
+                self.online(approval)?;
+                snapshot = self.snapshot(approval)?;
+            }
+            if !snapshot.recovery || !snapshot.qemu {
+                return Err(bad("Recovery context changed"));
+            }
+            // Read Windows boot files before the first write. Final verification
+            // also checks registered recovery and boot references after all steps.
+            if !status.writes_started {
+                let response: Readback = windows_storage::invoke(&Request::VerifyBoot {
+                    disk_guid: approval.job().disk.guid.clone(),
+                    windows_partition_guid: approval.job().boot.windows_partition_guid.clone(),
+                })?;
+                if !response.verified {
+                    return Err(bad(response.message));
+                }
+            }
+            Ok(())
+        }
+        fn execute(
+            &mut self,
+            approval: &VerifiedJob,
+            operation: &Operation,
+            status: &mut Status,
+            journal: &mut Journal,
+        ) -> Result<OperationResult, EngineError> {
+            let index = status.operation_index;
+            let directory = self.step_directory(index)?;
+            println!(
+                "{}",
+                serde_json::json!({"state":"running","operation":index,"total":approval.job().operations.len()})
+            );
+            let message = match operation {
+                Operation::Resize {
+                    partition_guid,
+                    offset,
+                    before_size,
+                    size,
+                } => {
+                    let result: Readback = windows_storage::invoke(&Request::Resize {
+                        disk_guid: approval.job().disk.guid.clone(),
+                        partition_guid: partition_guid.clone(),
+                        offset: *offset,
+                        before_size: *before_size,
+                        size: *size,
+                    })?;
+                    if !result.verified {
+                        return Err(bad(result.message));
+                    }
+                    result.message
+                }
+                Operation::Move {
+                    partition_guid,
+                    from,
+                    to,
+                    size,
+                } => {
+                    self.offline(approval)?;
+                    let mut disk = WindowsDisk::open(approval)?;
+                    let plan = if let Some(plan) = &status.active_move {
+                        plan.clone()
+                    } else {
+                        let plan = gpt::plan_move(
+                            &mut disk,
+                            approval.job().disk.logical_sector,
+                            partition_guid,
+                            to / u64::from(approval.job().disk.logical_sector),
+                        )?;
+                        if plan.spec.source_offset != *from || plan.spec.length != *size {
+                            return Err(bad("Move source no longer matches approved geometry"));
+                        }
+                        status.active_move = Some(plan.clone());
+                        journal.write(status)?;
+                        journal.write(status)?;
+                        plan
+                    };
+                    if plan.partition_id != *partition_guid
+                        || plan.spec.source_offset != *from
+                        || plan.spec.target_offset != *to
+                        || plan.spec.length != *size
+                    {
+                        return Err(bad("Persisted move intent differs from approved operation"));
+                    }
+                    let result = transaction::execute_provider(
+                        &mut disk,
+                        &directory,
+                        &plan,
+                        |checkpoint| {
+                            println!(
+                                "{}",
+                                serde_json::json!({"operation":index,"checkpoint":format!("{checkpoint:?}")})
+                            );
+                            Ok(())
+                        },
+                    )?;
+                    if !result.data_verified
+                        || !result.gpt_verified
+                        || !result.ntfs_boot_records_verified
+                    {
+                        return Err(bad("Move verification incomplete"));
+                    }
+                    drop(disk);
+                    self.refresh(approval)?;
+                    "Partition data, boot records and GPT verified.".into()
+                }
+                Operation::Create {
+                    partition_guid,
+                    offset,
+                    size,
+                    label,
+                    drive_letter,
+                } => {
+                    let snapshot = self.snapshot(approval)?;
+                    let existing = snapshot
+                        .volumes
+                        .iter()
+                        .find(|v| v.partition.guid == *partition_guid);
+                    if existing.is_some() && status.active_create.is_none() {
+                        return Err(bad(
+                            "Creation target already exists without durable creation intent",
+                        ));
+                    }
+                    if !status.creation_metadata_verified {
+                        self.offline(approval)?;
+                        let mut disk = WindowsDisk::open(approval)?;
+                        let plan = if let Some(plan) = &status.active_create {
+                            plan.clone()
+                        } else {
+                            let plan = gpt::plan_create(
+                                &mut disk,
+                                approval.job().disk.logical_sector,
+                                partition_guid,
+                                *offset,
+                                *size,
+                                label,
+                            )?;
+                            status.active_create = Some(plan.clone());
+                            journal.write(status)?;
+                            journal.write(status)?;
+                            plan
+                        };
+                        if plan.partition_id != *partition_guid
+                            || plan.offset != *offset
+                            || plan.size != *size
+                            || plan.image != *disk.identity()
+                        {
+                            return Err(bad(
+                                "Persisted creation intent differs from approved operation",
+                            ));
+                        }
+                        transaction::apply_metadata(
+                            &mut disk,
+                            &plan.patches,
+                            &plan.original_sha256,
+                            |_| Ok(()),
+                        )?;
+                        let layout = gpt::inspect(&mut disk, approval.job().disk.logical_sector)?;
+                        if !layout.partitions.iter().any(|p| {
+                            p.id == *partition_guid
+                                && p.first_lba * u64::from(approval.job().disk.logical_sector)
+                                    == *offset
+                                && (p.last_lba - p.first_lba + 1)
+                                    * u64::from(approval.job().disk.logical_sector)
+                                    == *size
+                        }) {
+                            return Err(bad("New GPT entry readback mismatch"));
+                        }
+                        drop(disk);
+                        status.creation_metadata_verified = true;
+                        journal.write(status)?;
+                        journal.write(status)?;
+                        self.refresh(approval)?;
+                    } else if !status.writes_started || status.active_create.is_none() {
+                        return Err(bad(
+                            "An unrelated existing partition cannot be formatted as a retry",
+                        ));
+                    }
+                    self.online(approval)?;
+                    let result: Readback = windows_storage::invoke(&Request::FormatCreated {
+                        disk_guid: approval.job().disk.guid.clone(),
+                        partition_guid: partition_guid.clone(),
+                        offset: *offset,
+                        size: *size,
+                        label: label.clone(),
+                        drive_letter: drive_letter.clone(),
+                    })?;
+                    if !result.verified {
+                        return Err(bad(result.message));
+                    }
+                    result.message
+                }
+            };
+            Ok(OperationResult {
+                index,
+                verified: true,
+                message,
+            })
+        }
+        fn verify_final(&mut self, approval: &VerifiedJob) -> Result<(), EngineError> {
+            let snapshot = self.snapshot(approval)?;
+            let mut disk = ReadOnlyDisk::open(snapshot.number)?;
+            let layout = gpt::inspect(&mut disk, snapshot.disk.logical_sector)?;
+            if layout.partitions.len() != approval.projected().len()
+                || approval.projected().iter().any(|p| {
+                    !layout.partitions.iter().any(|q| {
+                        q.id == p.guid
+                            && q.type_id == p.type_guid
+                            && q.first_lba * u64::from(layout.sector_size) == p.offset
+                            && (q.last_lba - q.first_lba + 1) * u64::from(layout.sector_size)
+                                == p.size
+                            && q.attributes == p.attributes
+                    })
+                })
+            {
+                return Err(bad(
+                    "Final GPT identities, attributes or geometry differ from approved layout",
+                ));
+            }
+            for p in approval.projected() {
+                if matches!(
+                    p.type_guid.as_str(),
+                    "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7" | "de94bba4-06d1-4d40-a16a-bfd50179d6ac"
+                ) {
+                    let v = snapshot
+                        .volumes
+                        .iter()
+                        .find(|v| v.partition.guid == p.guid)
+                        .ok_or_else(|| bad("Final volume is absent"))?;
+                    if v.filesystem.as_deref() != Some("NTFS")
+                        || v.health != "Healthy"
+                        || v.encryption != "unencrypted"
+                        || v.hibernated
+                    {
+                        return Err(bad("Final NTFS health or encryption verification failed"));
+                    }
+                }
+            }
+            boot::verify(approval)
+        }
+        fn restore_normal_boot(&mut self, approval: &VerifiedJob) -> Result<(), EngineError> {
+            boot::restore(approval)
+        }
+    }
+    pub fn run_from_prepared_image(retry: bool) -> Result<Status, EngineError> {
+        let trust_path = windows_storage::system_directory()?.join("SysCtrl/trust.json");
+        let trust: crate::job::Trust = serde_json::from_slice(&fs::read(&trust_path)?)
+            .map_err(|_| bad("Prepared image trust record is invalid"))?;
+        // Locate storage from the WIM's trusted coordinates, before reading any
+        // untrusted job data. A skeleton cannot grant device write permission.
+        let root = trusted_storage_root(&trust)?;
+        let signed: crate::job::SignedJob =
+            serde_json::from_slice(&fs::read(root.join("approved-job.json"))?)
+                .map_err(|_| bad("Approved recovery job is unreadable"))?;
+        let approval = VerifiedJob::verify(&signed, &trust)?;
+        let located = PathBuf::from(boot::locate_storage(&approval)?);
+        if root != located {
+            return Err(bad("Recovered storage path differs from prepared trust"));
+        }
+        let mut journal = Journal::open(&root.join("job.journal"))?;
+        let mut backend = WindowsBackend::new(root);
+        let status = crate::recovery::run(&approval, &mut journal, &mut backend, retry)?;
+        println!(
+            "{}",
+            serde_json::to_string(&status).map_err(|e| bad(e.to_string()))?
+        );
+        if status.state == crate::recovery::State::AwaitingWindowsVerification {
+            let result = std::process::Command::new(
+                windows_storage::system_directory()?.join("wpeutil.exe"),
+            )
+            .arg("reboot")
+            .status()?;
+            if !result.success() {
+                return Err(bad(
+                    "Verified batch finished, but Windows reboot could not start",
+                ));
+            }
+        }
+        Ok(status)
+    }
+    fn trusted_storage_root(trust: &crate::job::Trust) -> Result<PathBuf, EngineError> {
+        let snapshot = windows_storage::inspect(&trust.storage.disk_guid, None)?;
+        if !snapshot.recovery || !snapshot.qemu {
+            return Err(bad("Worker requires the prepared QEMU WinPE image"));
+        }
+        let volume = snapshot
+            .volumes
+            .iter()
+            .find(|v| {
+                v.partition.guid == trust.storage.partition_guid
+                    && v.partition.offset == trust.storage.range.offset
+                    && v.partition.size == trust.storage.range.length
+            })
+            .ok_or_else(|| bad("Prepared recovery storage identity changed"))?;
+        let path = volume
+            .path
+            .as_deref()
+            .ok_or_else(|| bad("Recovery storage path missing"))?;
+        // Windows file providers require a normal drive path. Prepared storage
+        // retains an access path; resolve it using the dedicated fixed script.
+        #[derive(serde::Serialize)]
+        struct Locate<'a> {
+            mode: &'static str,
+            trust: &'a crate::job::Trust,
+        }
+        let result: String = windows_storage::invoke_fixed(
+            include_str!("locate_storage.ps1"),
+            &Locate {
+                mode: "locate",
+                trust,
+            },
+        )?;
+        if path.is_empty() {
+            return Err(bad("Empty recovery volume path"));
+        }
+        let root = PathBuf::from(result);
+        crate::copy::checked_path(&root, false)?;
+        Ok(root)
+    }
+    pub fn inspect_approval(path: &Path, trust: &Path) -> Result<VerifiedJob, EngineError> {
+        let signed =
+            serde_json::from_slice(&fs::read(path)?).map_err(|_| bad("Invalid signed approval"))?;
+        let trust =
+            serde_json::from_slice(&fs::read(trust)?).map_err(|_| bad("Invalid trusted record"))?;
+        VerifiedJob::verify(&signed, &trust)
+    }
+}
+#[cfg(windows)]
+pub use native::*;

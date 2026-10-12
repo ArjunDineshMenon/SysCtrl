@@ -208,6 +208,106 @@ pub struct GptMovePlan {
     pub patches: Vec<Patch>,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GptCreatePlan {
+    pub image: ImageIdentity,
+    pub original_sha256: String,
+    pub sector_size: u32,
+    pub partition_id: String,
+    pub offset: u64,
+    pub size: u64,
+    pub patches: Vec<Patch>,
+}
+fn guid_bytes(text: &str) -> Result<[u8; 16]> {
+    if text.len() != 36 || !text.is_ascii() {
+        return Err(bad("Invalid new partition GUID"));
+    }
+    let mut bytes = crate::job::unhex::<16>(&text.replace('-', ""))?;
+    bytes[..4].reverse();
+    bytes[4..6].reverse();
+    bytes[6..8].reverse();
+    Ok(bytes)
+}
+pub fn plan_create(
+    image: &mut impl BlockDevice,
+    sector_size: u32,
+    partition_id: &str,
+    offset: u64,
+    size: u64,
+    label: &str,
+) -> Result<GptCreatePlan> {
+    let t = table(image, sector_size)?;
+    let sector = u64::from(sector_size);
+    let end = offset
+        .checked_add(size)
+        .ok_or_else(|| bad("Creation range overflow"))?;
+    if size < 32 * 1_048_576
+        || !size.is_multiple_of(1_048_576)
+        || !offset.is_multiple_of(1_048_576)
+        || offset / sector < t.layout.first_usable
+        || end / sector > t.layout.last_usable + 1
+        || t.layout.partitions.iter().any(|p| {
+            p.id.eq_ignore_ascii_case(partition_id)
+                || (offset < (p.last_lba + 1) * sector && p.first_lba * sector < end)
+        })
+    {
+        return Err(bad("Creation is not inside approved unallocated space"));
+    }
+    let mut entries = t.entries.clone();
+    let entry = entries
+        .chunks_exact_mut(128)
+        .find(|e| e[..16].iter().all(|b| *b == 0))
+        .ok_or_else(|| bad("GPT entry table is full"))?;
+    entry.fill(0);
+    entry[..16].copy_from_slice(&guid_bytes("ebd0a0a2-b9e5-4433-87c0-68b6b72699c7")?);
+    entry[16..32].copy_from_slice(&guid_bytes(partition_id)?);
+    entry[32..40].copy_from_slice(&(offset / sector).to_le_bytes());
+    entry[40..48].copy_from_slice(&(end / sector - 1).to_le_bytes());
+    let name: String = label.chars().take(18).collect();
+    for (i, c) in name.encode_utf16().enumerate() {
+        entry[56 + i * 2..58 + i * 2].copy_from_slice(&c.to_le_bytes());
+    }
+    let mut primary = t.primary.clone();
+    let mut backup = t.backup.clone();
+    for h in [&mut primary, &mut backup] {
+        h[88..92].copy_from_slice(&crc32(&entries).to_le_bytes());
+        h[16..20].fill(0);
+        let crc = crc32(&h[..92]);
+        h[16..20].copy_from_slice(&crc.to_le_bytes());
+    }
+    Ok(GptCreatePlan {
+        image: image.identity().clone(),
+        original_sha256: image.sha256()?,
+        sector_size,
+        partition_id: partition_id.into(),
+        offset,
+        size,
+        patches: vec![
+            Patch {
+                offset: t.backup_entries_lba * sector,
+                before: t.entries.clone(),
+                after: entries.clone(),
+            },
+            Patch {
+                offset: image.len() - sector,
+                before: t.backup,
+                after: backup,
+            },
+            Patch {
+                offset: 2 * sector,
+                before: t.entries,
+                after: entries,
+            },
+            Patch {
+                offset: sector,
+                before: t.primary,
+                after: primary,
+            },
+        ],
+    })
+}
+
 /// Creates an image relocation plan. NTFS detection here checks boot records,
 /// not all NTFS metadata; this API does not establish filesystem health.
 pub fn plan_move(
