@@ -3,8 +3,10 @@
 //! unlike an OS boot journal this does not claim physical power-loss durability.
 use crate::{
     copy::{self, ImageIdentity},
+    durable::Journal,
     gpt::{self, GptMovePlan},
-    CopyPaths, EngineError, SafeImage,
+    provider::BlockDevice,
+    EngineError, SafeImage,
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -102,44 +104,53 @@ pub fn execute(image: &Path, directory: &Path) -> Result<JobResult> {
 pub fn execute_with_checkpoint(
     image_path: &Path,
     directory: &Path,
-    mut checkpoint: impl FnMut(CommitCheckpoint) -> Result<()>,
+    checkpoint: impl FnMut(CommitCheckpoint) -> Result<()>,
 ) -> Result<JobResult> {
     let plan: GptMovePlan = load(&directory.join("plan.json"))?;
+    let mut image = SafeImage::open(image_path)?;
+    execute_provider(&mut image, directory, &plan, checkpoint)
+}
+/// Recovery-device entrypoint; the provider enforces independently approved ranges.
+pub fn execute_provider(
+    image: &mut impl BlockDevice,
+    directory: &Path,
+    plan: &GptMovePlan,
+    mut checkpoint: impl FnMut(CommitCheckpoint) -> Result<()>,
+) -> Result<JobResult> {
     if plan.version != 1 {
         return Err(bad("Unsupported job version"));
     }
-    let plan_sha256 = sha(&serde_json::to_vec(&plan).map_err(|e| bad(e.to_string()))?);
-    let identity = {
-        let image = SafeImage::open(image_path)?;
-        image.identity().clone()
-    };
+    let plan_sha256 = sha(&serde_json::to_vec(plan).map_err(|e| bad(e.to_string()))?);
+    let identity = image.identity().clone();
     if identity != plan.image {
-        return Err(bad("Job targets a different image file"));
+        return Err(bad("Job targets a different provider"));
     }
-    let paths = CopyPaths {
-        image: image_path.to_owned(),
-        journal: directory.join("copy.journal"),
-        scratch: directory.join("copy.scratch"),
-    };
-    let copied_path = directory.join("data-verified.json");
-    let copied: Copied = if copied_path.exists() {
-        load(&copied_path)?
+    let copied_path = directory.join("data-verified.journal");
+    let mut completed = Journal::open(&copied_path)?;
+    let copied: Copied = if let Some(record) = completed.read()? {
+        record
     } else {
-        let report =
-            copy::run_bound_move(&paths, &plan.spec, Some(&plan.original_sha256), |_| Ok(()))?;
+        let report = copy::run_provider_move(
+            image,
+            &directory.join("copy.journal"),
+            &directory.join("copy.scratch"),
+            &directory.join("copy.manifest"),
+            &plan.spec,
+            Some(&plan.original_sha256),
+            |_| Ok(()),
+        )?;
         let record = Copied {
             plan_sha256: plan_sha256.clone(),
             image: identity.clone(),
             image_sha256: report.final_image_sha256,
         };
-        save(&copied_path, &record)?;
+        completed.initialize(&record)?;
         record
     };
     if copied.image != identity || copied.plan_sha256 != plan_sha256 {
         return Err(bad("Completion evidence does not match the approved plan"));
     }
     checkpoint(CommitCheckpoint::DataVerified)?;
-    let mut image = SafeImage::open(image_path)?;
     // Normalizing only metadata ranges back to their pre-commit bytes must
     // reproduce the exact post-copy digest. This permits resuming torn metadata
     // writes without accepting changes elsewhere in the image.
@@ -158,20 +169,25 @@ pub fn execute_with_checkpoint(
         }
     }
     let mut digest = Sha256::new();
-    let mut offset = 0;
-    while offset < image.len() {
-        let mut bytes = image.read_at(offset, (image.len() - offset).min(1024 * 1024) as usize)?;
-        for patch in &plan.patches {
-            let first = offset.max(patch.offset);
-            let end = (offset + bytes.len() as u64).min(patch.offset + patch.before.len() as u64);
-            if first < end {
-                bytes[(first - offset) as usize..(end - offset) as usize].copy_from_slice(
-                    &patch.before[(first - patch.offset) as usize..(end - patch.offset) as usize],
-                );
+    for (start, length) in image.integrity_ranges() {
+        let mut offset = start;
+        while offset < start + length {
+            let mut bytes =
+                image.read_at(offset, (start + length - offset).min(1024 * 1024) as usize)?;
+            for patch in &plan.patches {
+                let first = offset.max(patch.offset);
+                let end =
+                    (offset + bytes.len() as u64).min(patch.offset + patch.before.len() as u64);
+                if first < end {
+                    bytes[(first - offset) as usize..(end - offset) as usize].copy_from_slice(
+                        &patch.before
+                            [(first - patch.offset) as usize..(end - patch.offset) as usize],
+                    );
+                }
             }
+            digest.update(&bytes);
+            offset += bytes.len() as u64;
         }
-        digest.update(&bytes);
-        offset += bytes.len() as u64;
     }
     if format!("{:x}", digest.finalize()) != copied.image_sha256 {
         return Err(bad("Image changed outside the approved metadata patches"));
@@ -186,7 +202,7 @@ pub fn execute_with_checkpoint(
         }
         checkpoint(CommitCheckpoint::MetadataVerified(i))?;
     }
-    let final_layout = gpt::inspect(&mut image, plan.layout.sector_size)?;
+    let final_layout = gpt::inspect(image, plan.layout.sector_size)?;
     let moved = final_layout
         .partitions
         .iter()
@@ -206,7 +222,7 @@ pub fn execute_with_checkpoint(
         gpt_verified: true,
         ntfs_boot_records_verified: true,
         physical_disk_validated: false,
-        partition_id: plan.partition_id,
+        partition_id: plan.partition_id.clone(),
         target_offset: plan.spec.target_offset,
     })
 }

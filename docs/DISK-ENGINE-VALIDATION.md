@@ -8,7 +8,7 @@ This document is a development record, not release approval. Published downloads
 | Image transaction | GPT CRCs, geometry, GUID retention, backup/primary commit, NTFS boot-field patches | Real NTFS health, boot references, 4K GPT fixtures |
 | Failure tests | 25 copy callbacks per direction, torn destination, damaged newest journal, corrupt scratch, stale image, 19 metadata callbacks and torn GPT write | Process-kill and storage power-loss coverage, lost/torn completion marker recovery |
 | App planner | Saved drafts, shrink/create, ordered move/extend, Undo/Discard, native validation against fresh inventory | Authoritative offline NTFS limits and authenticated executable batches |
-| Physical Windows worker | Not implemented | Volume exclusivity, encryption/hibernation checks, documented NTFS operations, device access and identity after reboot |
+| Windows adapter | Fixed NTFS resize/format protocol and guarded raw provider compile; signed job validation has file tests | Recovery executor integration, real NTFS tests and VM verification; provider accepts QEMU WinPE only |
 | Recovery boot | Not implemented | Locally prepared supported image, safe internal/optional USB storage, persistent boot path, restart, resumable progress, final boot/WinRE validation |
 | Release | Blocked in publication script | Disposable NTFS tests, bootable VMs, dedicated hardware, installer checks |
 
@@ -41,5 +41,7 @@ The existing elevated disposable-VHD test stays ignored on this laptop. Passing 
 - No native app GUI/UAC launch, disk writes, restart, deployment or new public installer publication performed. Engine writes were limited to generated temporary image files.
 
 ## Next engineering milestone
+
+The provider refactor now uses immutable source/destination chunk manifests, two scratch banks, and full checkpoint verification only at startup/resumption and completion. The completion marker is a redundant journal. Signing, storage-range rejection and torn-record tests bring the image/signing suite to 18 passing tests. Windows API compilation is recorded separately from real NTFS or boot validation. Physical execution remains restricted to QEMU WinPE while integration proceeds.
 
 Implement a tested offline Windows volume adapter with current supported-size discovery, exclusive locking, NTFS shrink/grow/format, hibernation/encryption refusal and per-operation results. Then integrate the mover with an authenticated recovery job, persistent recovery boot management and completion verification in disposable bootable VMs. Do not expose physical relocation merely by opening a raw disk handle in the current file prototype.

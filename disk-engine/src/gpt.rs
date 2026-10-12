@@ -1,7 +1,8 @@
 //! Strict GPT inspection and relocation plans for REGULAR image files only.
 //! Only canonical GPT v1 / 128-byte entry layouts are accepted. No repair is
 //! guessed when the primary and backup disagree.
-use crate::{copy::ImageIdentity, EngineError, MoveSpec, SafeImage};
+use crate::provider::BlockDevice;
+use crate::{copy::ImageIdentity, EngineError, MoveSpec};
 use serde::{Deserialize, Serialize};
 
 type Result<T> = std::result::Result<T, EngineError>;
@@ -94,7 +95,7 @@ fn header(bytes: &[u8], at: u64, opposite: u64, total: u64) -> Result<()> {
     }
     Ok(())
 }
-fn table(image: &mut SafeImage, sector_size: u32) -> Result<Table> {
+fn table(image: &mut impl BlockDevice, sector_size: u32) -> Result<Table> {
     if !matches!(sector_size, 512 | 4096)
         || !image.len().is_multiple_of(u64::from(sector_size))
         || image.len() / u64::from(sector_size) < 100
@@ -184,7 +185,7 @@ fn table(image: &mut SafeImage, sector_size: u32) -> Result<Table> {
         backup_entries_lba,
     })
 }
-pub fn inspect(image: &mut SafeImage, sector_size: u32) -> Result<GptLayout> {
+pub fn inspect(image: &mut impl BlockDevice, sector_size: u32) -> Result<GptLayout> {
     Ok(table(image, sector_size)?.layout)
 }
 
@@ -210,7 +211,7 @@ pub struct GptMovePlan {
 /// Creates an image relocation plan. NTFS detection here checks boot records,
 /// not all NTFS metadata; this API does not establish filesystem health.
 pub fn plan_move(
-    image: &mut SafeImage,
+    image: &mut impl BlockDevice,
     sector_size: u32,
     partition_id: &str,
     target_lba: u64,

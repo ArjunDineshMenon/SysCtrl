@@ -2,6 +2,7 @@
 //! image file. Every active chunk has durable source and old-destination bytes.
 //! This is a correctness-first image prototype, not a physical disk engine.
 
+use crate::provider::BlockDevice;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
@@ -70,7 +71,7 @@ impl MoveSpec {
         }
         Ok(())
     }
-    fn chunk(&self, completed: u64) -> Result<(u64, u64, usize)> {
+    pub(crate) fn chunk(&self, completed: u64) -> Result<(u64, u64, usize)> {
         if completed >= self.length {
             return Err(invalid("Invalid move checkpoint"));
         }
@@ -327,6 +328,7 @@ struct Staged {
     length: usize,
     scratch_sha256: String,
     source_sha256: String,
+    scratch_offset: u64,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -337,9 +339,109 @@ struct Record {
     spec: MoveSpec,
     scratch_path: String,
     completed_bytes: u64,
-    expected_image_sha256: String,
+    manifest_sha256: String,
     original_image_sha256: String,
     staged: Option<Staged>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Manifest {
+    version: u32,
+    image: ImageIdentity,
+    spec: MoveSpec,
+    original_image_sha256: String,
+    source: Vec<String>,
+    target: Vec<String>,
+    outside: Vec<(u64, u64, String)>,
+}
+fn region_hash(image: &mut impl BlockDevice, start: u64, length: u64) -> Result<String> {
+    let mut hash = Sha256::new();
+    let mut done = 0;
+    while done < length {
+        let count = (length - done).min(1024 * 1024) as usize;
+        hash.update(image.read_at(start + done, count)?);
+        done += count as u64;
+    }
+    Ok(format!("{:x}", hash.finalize()))
+}
+fn build_manifest(image: &mut impl BlockDevice, spec: &MoveSpec) -> Result<Manifest> {
+    if spec.length.div_ceil(u64::from(spec.chunk_size)) > 1_000_000 {
+        return Err(invalid("Too many chunks; increase the approved chunk size"));
+    }
+    let mut manifest = Manifest {
+        version: 2,
+        image: image.identity().clone(),
+        spec: spec.clone(),
+        original_image_sha256: image.sha256()?,
+        source: vec![],
+        target: vec![],
+        outside: vec![],
+    };
+    let mut done = 0;
+    while done < spec.length {
+        let (source, target, count) = spec.chunk(done)?;
+        manifest.source.push(sha(&image.read_at(source, count)?));
+        manifest.target.push(sha(&image.read_at(target, count)?));
+        done += count as u64;
+    }
+    for (start, length) in image.integrity_ranges() {
+        let end = start
+            .checked_add(length)
+            .filter(|end| *end <= image.len())
+            .ok_or_else(|| invalid("Invalid integrity range"))?;
+        let left_end = end.min(spec.target_offset);
+        let right_start = start.max(spec.target_offset + spec.length);
+        for (first, last) in [(start, left_end), (right_start, end)] {
+            if first < last {
+                manifest.outside.push((
+                    first,
+                    last - first,
+                    region_hash(image, first, last - first)?,
+                ));
+            }
+        }
+    }
+    Ok(manifest)
+}
+fn verify_checkpoint(
+    image: &mut impl BlockDevice,
+    spec: &MoveSpec,
+    manifest: &Manifest,
+    record: &Record,
+) -> Result<()> {
+    for (start, length, expected) in &manifest.outside {
+        if region_hash(image, *start, *length)? != *expected {
+            return Err(recovery("Image changed outside the approved destination"));
+        }
+    }
+    let mut done = 0;
+    let mut index = 0;
+    while done < spec.length {
+        let (source, target, length) = spec.chunk(done)?;
+        let active = record.staged.is_some() && done == record.completed_bytes;
+        if !active {
+            let expected = if done < record.completed_bytes {
+                &manifest.source[index]
+            } else {
+                &manifest.target[index]
+            };
+            if sha(&image.read_at(target, length)?) != *expected {
+                return Err(recovery("Destination differs from the approved checkpoint"));
+            }
+        }
+        if done >= record.completed_bytes
+            && !active
+            && sha(&image.read_at(source, length)?) != manifest.source[index]
+        {
+            return Err(recovery(
+                "Uncopied source differs from the approved manifest",
+            ));
+        }
+        done += length as u64;
+        index += 1;
+    }
+    Ok(())
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Checkpoint {
@@ -396,7 +498,7 @@ fn read_record(journal: &mut File) -> Result<Record> {
             continue;
         }
         if let Ok(record) = serde_json::from_slice::<Record>(payload) {
-            if record.version == 1 && record.sequence % 2 == slot_index {
+            if record.version == 2 && record.sequence % 2 == slot_index {
                 records.push(record);
             }
         }
@@ -426,12 +528,22 @@ pub fn run_bound_move(
     paths: &CopyPaths,
     spec: &MoveSpec,
     expected_original: Option<&str>,
-    mut checkpoint: impl FnMut(Checkpoint) -> Result<()>,
+    checkpoint: impl FnMut(Checkpoint) -> Result<()>,
 ) -> Result<CopyReport> {
     let image_path = checked_path(&paths.image, false)?;
     let journal_path = checked_path(&paths.journal, true)?;
     let scratch_path = checked_path(&paths.scratch, true)?;
-    if image_path == journal_path || image_path == scratch_path || journal_path == scratch_path {
+    let manifest_path = checked_path(&paths.journal.with_extension("manifest"), true)?;
+    if image_path == journal_path
+        || image_path == scratch_path
+        || journal_path == scratch_path
+        || [
+            image_path.clone(),
+            journal_path.clone(),
+            scratch_path.clone(),
+        ]
+        .contains(&manifest_path)
+    {
         return Err(invalid(
             "Image, journal and scratch must be different regular files",
         ));
@@ -444,6 +556,27 @@ pub fn run_bound_move(
         file,
         identity: image_identity,
     };
+    run_provider_move(
+        &mut image,
+        &journal_path,
+        &scratch_path,
+        &manifest_path,
+        spec,
+        expected_original,
+        checkpoint,
+    )
+}
+/// Provider entrypoint. The caller must hold exclusive access to all affected
+/// volumes and verify signed write permissions before passing a physical provider.
+pub fn run_provider_move(
+    image: &mut impl BlockDevice,
+    journal_path: &Path,
+    scratch_path: &Path,
+    manifest_path: &Path,
+    spec: &MoveSpec,
+    expected_original: Option<&str>,
+    mut checkpoint: impl FnMut(Checkpoint) -> Result<()>,
+) -> Result<CopyReport> {
     spec.validate(image.len())?;
     let resumed = journal_path.exists();
     if !resumed && scratch_path.exists() {
@@ -451,33 +584,67 @@ pub fn run_bound_move(
             "Scratch already exists without its journal; choose new sidecars",
         ));
     }
-    let mut journal = open_exclusive(&journal_path, !resumed)?;
-    let mut scratch = open_exclusive(&scratch_path, !resumed)?;
+    let mut journal = open_exclusive(journal_path, !resumed)?;
+    let mut scratch = open_exclusive(scratch_path, !resumed)?;
+    let manifest_bytes = if resumed {
+        let mut file = open_exclusive(manifest_path, false)?;
+        if file.metadata()?.len() > 256 * 1024 * 1024 {
+            return Err(recovery("Manifest is too large"));
+        }
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        bytes
+    } else {
+        let manifest = build_manifest(image, spec)?;
+        if expected_original.is_some_and(|expected| expected != manifest.original_image_sha256) {
+            return Err(recovery("Image baseline differs from GPT approval"));
+        }
+        let bytes = serde_json::to_vec(&manifest).map_err(|e| invalid(e.to_string()))?;
+        let mut file = open_exclusive(manifest_path, true)?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        sync_parent(manifest_path)?;
+        scratch.set_len(u64::from(spec.chunk_size) * 4)?;
+        scratch.sync_all()?;
+        bytes
+    };
+    let manifest: Manifest = serde_json::from_slice(&manifest_bytes)
+        .map_err(|e| recovery(format!("Manifest is damaged: {e}")))?;
+    let manifest_sha256 = sha(&manifest_bytes);
+    if manifest.version != 2
+        || manifest.spec != *spec
+        || manifest.image != *image.identity()
+        || manifest.source.len() != spec.length.div_ceil(u64::from(spec.chunk_size)) as usize
+        || manifest.target.len() != manifest.source.len()
+    {
+        return Err(recovery("Manifest does not match the approved move"));
+    }
     let mut record = if resumed {
         read_record(&mut journal)?
     } else {
         journal.set_len((SLOT_SIZE * 2) as u64)?;
-        let digest = image.sha256()?;
+        let digest = manifest.original_image_sha256.clone();
         let initial = Record {
-            version: 1,
+            version: 2,
             sequence: 0,
-            image: image.identity.clone(),
+            image: image.identity().clone(),
             spec: spec.clone(),
             scratch_path: scratch_path.to_string_lossy().into_owned(),
             completed_bytes: 0,
             original_image_sha256: digest.clone(),
-            expected_image_sha256: digest,
+            manifest_sha256: manifest_sha256.clone(),
             staged: None,
         };
         write_record(&mut journal, &initial)?;
-        sync_parent(&journal_path)?;
-        sync_parent(&scratch_path)?;
+        sync_parent(journal_path)?;
+        sync_parent(scratch_path)?;
         checkpoint(Checkpoint::InitialJournalSynced)?;
         initial
     };
-    if record.image != image.identity
+    if record.image != *image.identity()
         || record.spec != *spec
         || record.scratch_path != scratch_path.to_string_lossy()
+        || record.manifest_sha256 != manifest_sha256
     {
         return Err(recovery(
             "Image identity, move request or scratch location differs from the approved journal",
@@ -494,16 +661,22 @@ pub fn run_bound_move(
     {
         return Err(recovery("Journal progress is invalid"));
     }
+    verify_checkpoint(image, spec, &manifest, &record)?;
     loop {
         if let Some(staged) = record.staged.clone() {
             let (source, target, length) = spec.chunk(record.completed_bytes)?;
             if staged.source != source || staged.target != target || staged.length != length {
                 return Err(recovery("Staged chunk does not match the move plan"));
             }
-            if scratch.metadata()?.len() != (length * 2) as u64 {
+            if scratch.metadata()?.len() != u64::from(spec.chunk_size) * 4
+                || staged.scratch_offset
+                    != (record.completed_bytes / u64::from(spec.chunk_size) % 2)
+                        * u64::from(spec.chunk_size)
+                        * 2
+            {
                 return Err(recovery("Scratch length changed; recovery required"));
             }
-            scratch.seek(SeekFrom::Start(0))?;
+            scratch.seek(SeekFrom::Start(staged.scratch_offset))?;
             let mut stored = vec![0; length * 2];
             scratch.read_exact(&mut stored)?;
             if sha(&stored) != staged.scratch_sha256
@@ -513,14 +686,9 @@ pub fn run_bound_move(
                     "Scratch checksum mismatch; no further writes performed",
                 ));
             }
-            // Reconstruct the pre-write image for comparison: only this staged
-            // destination is allowed to differ after an interrupted write.
-            if image.digest_with_override(Some((target, &stored[length..])))?
-                != record.expected_image_sha256
-            {
-                return Err(recovery(
-                    "Image changed outside the staged destination; no further writes performed",
-                ));
+            let index = (record.completed_bytes / u64::from(spec.chunk_size)) as usize;
+            if staged.source_sha256 != manifest.source[index] {
+                return Err(recovery("Scratch source is not approved by the manifest"));
             }
             image.write_at(target, &stored[..length])?;
             checkpoint(Checkpoint::DestinationWritten)?;
@@ -532,7 +700,6 @@ pub fn run_bound_move(
                 ));
             }
             checkpoint(Checkpoint::DestinationVerified)?;
-            record.expected_image_sha256 = image.sha256()?;
             record.completed_bytes += length as u64;
             record.staged = None;
             record.sequence = record
@@ -542,21 +709,23 @@ pub fn run_bound_move(
             write_record(&mut journal, &record)?;
             checkpoint(Checkpoint::CommitJournalSynced)?;
         } else {
-            if image.sha256()? != record.expected_image_sha256 {
-                return Err(recovery(
-                    "Image content differs from its last verified checkpoint; no writes performed",
-                ));
-            }
             if record.completed_bytes == spec.length {
                 break;
             }
             let (source, target, length) = spec.chunk(record.completed_bytes)?;
             let mut stored = image.read_at(source, length)?;
             let source_sha256 = sha(&stored);
+            if source_sha256
+                != manifest.source[(record.completed_bytes / u64::from(spec.chunk_size)) as usize]
+            {
+                return Err(recovery("Source chunk changed since approval"));
+            }
             stored.extend_from_slice(&image.read_at(target, length)?);
-            scratch.seek(SeekFrom::Start(0))?;
+            let scratch_offset = (record.completed_bytes / u64::from(spec.chunk_size) % 2)
+                * u64::from(spec.chunk_size)
+                * 2;
+            scratch.seek(SeekFrom::Start(scratch_offset))?;
             scratch.write_all(&stored)?;
-            scratch.set_len(stored.len() as u64)?;
             scratch.sync_all()?;
             checkpoint(Checkpoint::ScratchSynced)?;
             record.staged = Some(Staged {
@@ -565,6 +734,7 @@ pub fn run_bound_move(
                 length,
                 scratch_sha256: sha(&stored),
                 source_sha256,
+                scratch_offset,
             });
             record.sequence = record
                 .sequence
@@ -574,12 +744,13 @@ pub fn run_bound_move(
             checkpoint(Checkpoint::StageJournalSynced)?;
         }
     }
+    verify_checkpoint(image, spec, &manifest, &record)?;
     Ok(CopyReport {
         completed_bytes: record.completed_bytes,
         resumed,
         verified: true,
         original_image_sha256: record.original_image_sha256,
-        final_image_sha256: record.expected_image_sha256,
+        final_image_sha256: image.sha256()?,
     })
 }
 pub(crate) fn sync_parent(path: &Path) -> Result<()> {
