@@ -33,6 +33,14 @@ pub struct Snapshot {
 #[derive(Serialize)]
 #[serde(tag = "mode", rename_all = "snake_case")]
 pub enum Request {
+    FinalizeCreated {
+        disk_guid: String,
+        partition_guid: String,
+        offset: u64,
+        size: u64,
+        label: String,
+        drive_letter: Option<String>,
+    },
     ClearRecoveryPolicyReadonly {
         disk_guid: String,
         expected_disk: DiskIdentity,
@@ -42,6 +50,7 @@ pub enum Request {
     },
     Online {
         disk_guid: String,
+        mount_partition_guids: Vec<String>,
     },
     Inspect {
         disk_guid: String,

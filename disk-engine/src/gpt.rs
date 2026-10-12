@@ -68,6 +68,41 @@ struct Table {
     entries: Vec<u8>,
     backup_entries_lba: u64,
 }
+/// Check actual primary/backup NTFS boot geometry in addition to the Storage
+/// provider's reported volume size. This is not a complete filesystem checker.
+pub fn verify_ntfs_geometry(
+    image: &mut impl BlockDevice,
+    offset: u64,
+    size: u64,
+    sector_size: u32,
+) -> Result<()> {
+    if !matches!(sector_size, 512 | 4096)
+        || offset % u64::from(sector_size) != 0
+        || size % u64::from(sector_size) != 0
+        || size < 2 * u64::from(sector_size)
+        || offset.checked_add(size).is_none_or(|end| end > image.len())
+    {
+        return Err(bad("Invalid NTFS verification geometry"));
+    }
+    let boot = image.read_at(offset, sector_size as usize)?;
+    let count = size / u64::from(sector_size);
+    let sectors = u64le(&boot, 40);
+    if &boot[3..11] != b"NTFS    "
+        || u16::from_le_bytes(boot[11..13].try_into().unwrap()) != sector_size as u16
+        || boot[510..512] != [0x55, 0xaa]
+        || u64::from(u32le(&boot, 28)) != offset / u64::from(sector_size)
+        || u32le(&boot, 80) != 0
+        || !(sectors == count || sectors.checked_add(1) == Some(count))
+    {
+        return Err(bad(
+            "Actual NTFS boot geometry differs from the approved partition",
+        ));
+    }
+    if image.read_at(offset + size - u64::from(sector_size), sector_size as usize)? != boot {
+        return Err(bad("Actual NTFS primary and backup boot records disagree"));
+    }
+    Ok(())
+}
 
 fn header(bytes: &[u8], at: u64, opposite: u64, total: u64) -> Result<()> {
     if &bytes[..8] != b"EFI PART"

@@ -16,6 +16,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             println!("{}",serde_json::to_string_pretty(&sysctrl_disk_engine::boot::describe()?)?);
         }
         #[cfg(windows)]
+        Some("probe-boot-fixture") if args.len()==2 => {
+            sysctrl_disk_engine::windows_device::require_qemu_recovery_context()?;
+            println!("{}",serde_json::to_string_pretty(&sysctrl_disk_engine::boot::describe_fixture(&args[1])?)?);
+        }
+        #[cfg(windows)]
         Some("probe-volume") if args.len()==3 => {
             sysctrl_disk_engine::windows_device::require_qemu_recovery_context()?;
             let snapshot=sysctrl_disk_engine::windows_storage::inspect(&args[1],Some(&args[2]))?;

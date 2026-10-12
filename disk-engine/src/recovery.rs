@@ -65,7 +65,7 @@ pub fn load_or_initialize(
         version: 1,
         job_id: approval.job().job_id.clone(),
         job_digest: approval.digest().into(),
-        state: State::Scheduled,
+        state: State::Prepared,
         operation_index: 0,
         writes_started: false,
         results: vec![],
@@ -104,7 +104,15 @@ pub fn run(
     backend: &mut impl Backend,
     retry_failed: bool,
 ) -> Result<Status, EngineError> {
+    if journal.read::<Status>()?.is_none() {
+        return Err(bad(
+            "A persisted scheduled job is required before execution",
+        ));
+    }
     let mut status = load_or_initialize(approval, journal)?;
+    if matches!(status.state, State::Preparing | State::Prepared) {
+        return Err(bad("Recovery preparation is not permission to execute; confirm and schedule the reviewed job first"));
+    }
     if matches!(status.state, State::Cancelled | State::Completed) {
         return Ok(status);
     }

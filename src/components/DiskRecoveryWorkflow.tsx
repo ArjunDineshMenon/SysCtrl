@@ -3,7 +3,7 @@ import { command, errorMessage } from '../bridge';
 import { bytes } from '../format';
 import type { DiskBatchPlan, DiskInventory, DiskRecoveryJob } from '../types';
 
-const activeStates = new Set(['scheduled', 'running', 'interrupted', 'failed', 'awaiting_windows_verification']);
+const activeStates = new Set(['preparing', 'scheduled', 'running', 'interrupted', 'failed', 'awaiting_windows_verification']);
 export default function DiskRecoveryWorkflow({ inventory, plan, onPrepared, onLocked }: {
   inventory: DiskInventory; plan: DiskBatchPlan | null; onPrepared: (plan: DiskBatchPlan) => void; onLocked: (locked: boolean) => void;
 }) {
@@ -59,7 +59,10 @@ export default function DiskRecoveryWorkflow({ inventory, plan, onPrepared, onLo
     if (!plan?.plan_id) return;
     setBusy(true); setError(null);
     try { setJob(await command<DiskRecoveryJob>('schedule_disk_batch', { planId: plan.plan_id, confirmation, acknowledgeBackupWarning: backupAcknowledged })); }
-    catch (e) { setError(errorMessage(e)); }
+    catch (e) {
+      setError(errorMessage(e));
+      try { setJob(await command<DiskRecoveryJob>('get_disk_recovery_status')); } catch { /* Preserve the original actionable failure. */ }
+    }
     finally { setBusy(false); }
   }
   async function cancel() {

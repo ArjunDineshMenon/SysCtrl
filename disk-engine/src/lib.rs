@@ -8,6 +8,7 @@ pub mod job;
 pub mod provider;
 pub mod recovery;
 pub mod review;
+pub mod system_lease;
 pub mod transaction;
 pub mod windows_device;
 pub mod windows_storage;

@@ -1,51 +1,56 @@
 # Custom disk backend: implementation and validation status
 
-This document is a development record, not release approval. Published downloads have not been replaced by this candidate. This laptop's disks and hardware settings remain read-only; tests write ordinary disposable files only.
+This is a development record, not release approval. Work stays on `sysctrl/custom-disk-backend`. Published downloads have not been replaced. This laptop's physical disks, boot configuration and tuning settings remain unchanged.
 
-| Layer | Implemented / exercised | Outstanding |
-|---|---|---|
-| Byte copier | Actual left/right copying, overlaps, partial chunks, staged scratch, verified checkpoints | Physical flush/power-loss behavior, scalable hashing |
-| Image transaction | GPT CRCs, geometry, GUID retention, backup/primary commit, NTFS boot-field patches | Real NTFS health, boot references, 4K GPT fixtures |
-| Failure tests | 25 copy callbacks per direction, torn destination, damaged newest journal, corrupt scratch, stale image, 19 metadata callbacks and torn GPT write | Process-kill and storage power-loss coverage, lost/torn completion marker recovery |
-| App planner | Saved drafts, shrink/create, ordered move/extend, Undo/Discard, native validation against fresh inventory | Authoritative offline NTFS limits and authenticated executable batches |
-| Windows adapter | Fixed NTFS resize/format protocol and guarded raw provider compile; signed job validation has file tests | Recovery executor integration, real NTFS tests and VM verification; provider accepts QEMU WinPE only |
-| Recovery boot | Not implemented | Locally prepared supported image, safe internal/optional USB storage, persistent boot path, restart, resumable progress, final boot/WinRE validation |
-| Release | Blocked in publication script | Disposable NTFS tests, bootable VMs, dedicated hardware, installer checks |
+| Capability | Implemented code | Image/mock validation | Disposable Windows VM validation | Physical validation |
+|---|---|---|---|---|
+| Direction-aware relocation, including overlaps | Block-device copier, chunk manifests, two scratch banks, verified writes and redundant journals | Passed in both directions, including injected interruption and torn writes | Native WinPE worker boots; real partition relocation not yet verified | Not performed; writes disabled |
+| GPT creation and relocation | Reciprocal GPT/CRC validation, protected partition refusal, preserved GUIDs/attributes and staged metadata commit | Passed, including 512/4096-byte sectors and interrupted metadata commits | Full real-GPT/NTFS operation matrix pending | Not performed |
+| NTFS resize and format | Fixed JSON Storage-provider adapter, fresh supported-size limits and readback | State-machine mocks passed; mocks do not validate NTFS | Inspection/dirty-state probes run; actual shrink/grow/create pending | Not performed |
+| NTFS relocation metadata | Primary/backup boot-record checks and hidden-sector relocation patches | Synthetic NTFS fixtures passed; not a complete NTFS checker | Real filesystem/file/ACL/stream verification pending | Not performed |
+| Draft and immutable approval | Saved drafts, ordered move/extend batches, Undo/Discard, fresh geometry digest, expiry and exact confirmation | Native planner/review tests and browser mocks passed | Real app-to-recovery sequence pending | Public scheduling disabled |
+| Recovery preparation and boot | Signed job, WIM-bound trust, administrator-protected files, persistent boot default, cancellation and completion interfaces | Approval/journal tests passed; Windows compilation passed | Serviced WinPE image boots; BCD fixture probe and installed-Windows boot flow under investigation | Not performed |
+| Interrupted jobs | Durable operation intent, verified checkpoints, explicit failed-job retry, no assumed whole-batch rollback | Fault injection passed; missing/unconfirmed journal refuses execution | Worker/VM power interruption matrix pending | Not performed |
+| Final Windows completion | GPT/NTFS readback, running loader identity and created-volume drive-letter assignment | Compilation passed; finalization uses final projected geometry | Actual Windows restart and WinRE verification pending | Not performed |
+| Cross-process serialization | Named Windows kernel mutex across SysCtrl app/worker | Competing-thread refusal and release test passed | Independent-process failure coverage pending | No claim to exclude other administrator tools |
+| Scratch/recovery storage | Preallocated, move-bound scratch on a different untouched disk | Reservation, mismatch and resume tests passed | Separate virtual disk or optional USB only | Same-target-disk raw checkpoint storage unfinished |
+| Public release | Publication gate remains blocked | Existing release/configuration checks recorded separately | Installer/reboot acceptance gates pending | Dedicated driver, Secure Boot and interruption tests required |
 
-The image console executable is a separate development tool with no WebView dependency. It is **not yet a WinPE-validated recovery application**. Windows and WinRE movement are unavailable on physical devices. Partition previews do not imply execution support.
+## Verified checkpoint, 2026-10-13
 
-The UI does not require a data-backup declaration for saving or reviewing a draft. Future execution must permit the user's chosen backup warning/override while still requiring safe scratch and recovery storage. USB is optional; lack of any safe recovery location must block execution.
+- Disk-engine suite: 30 tests passed. These use disposable image files, synthetic NTFS records and fake OS responses; they do not prove real NTFS relocation or Windows bootability.
+- Native app: 67 tests passed; one elevated disposable-VHD test intentionally ignored. No physical layout writes were run.
+- UI production build and native Clippy passed. Targeted recovery browser tests are recorded after each relevant UI change; browser native commands are mocked.
+- A static native worker runs in a locally serviced x64 WinPE QEMU guest with WMI, NetFx, Scripting, PowerShell, StorageWMI, SecureStartup and WinReCfg packages. The latest probes exercise storage identity, OfflineAll policy, NTFS limits and the dirty-volume ioctl. Boot inspection has not yet been validated against an installed Windows system store.
+- Microsoft evaluation ISO SHA256 was checked against Microsoft's published value. Installation is pending explicit acceptance of the evaluation licence terms. Selecting the image does not itself accept those terms.
 
-Tuning navigation and the CPU/GPU new-write IPC endpoints are removed. Settings retains reviewed CPU policy restoration and GPU driver-default restoration, including legacy memory offsets. GPU defaults are not the user's original settings and may partially fail. No restoration is performed automatically or as part of these tests.
+The standalone DVD probe has no installed Windows disk. Its system-BCD-open failure is retained as evidence, not treated as successful boot validation. An isolated BCD file with a known loader/default/timeout now tests the same reader. The reader uses keyed WMI objects with enabled privileges instead of invoking returned embedded objects. A conservative emulated CPU is used after one earlier guest PowerShell startup access violation; this does not establish the cause of that failure.
+
+A prepared job is never permission to execute. Both the worker and reusable executor reject missing, preparing or merely prepared journals before writes. A real confirmed scheduling checkpoint is required. Finalized new-volume letters are applied in the installed Windows environment because WinPE drive letters do not establish the installed system's drive-letter mapping.
+
+## Remaining integration work
+
+1. Validate boot-store inspection, preparation, persistent recovery boot, cancellation and interrupted boot restoration in the installed disposable Windows VM.
+2. Run real shrink/grow/create and left/right/distant-gap relocation with file hashes, ACLs, streams, filesystem checks and bootability verification.
+3. Verify WinRE registration and boot references after Windows/recovery-partition movement. Existing registration code is not sufficient release evidence.
+4. Implement pinned same-target-disk raw checkpoint storage. The current native provider requires a separate surviving internal disk or optional USB; USB is not universally mandatory.
+5. Test process/VM interruption at copying, journaling, filesystem, GPT and boot transitions. Pre-target-write preparation failures and orphan boot-entry cleanup also need coverage.
+6. Validate spare physical hardware, storage drivers, sector sizes and Secure Boot; then check installers before any public publication.
+
+No automatic whole-batch rollback is promised. Cancellation after writes begin remains unavailable until a proven boot-safe boundary is implemented. A backup warning can be acknowledged without declaring a backup, but cannot replace mandatory surviving recovery storage and scratch.
+
+Tuning navigation and new-write endpoints are removed. Reviewed restoration of previously applied CPU/GPU settings remains available; no restoration runs automatically. OS migration and Linux/macOS disk writes remain outside this release.
 
 ## Reproduce
 
 ```text
 cargo test --manifest-path disk-engine/Cargo.toml
 cargo test --manifest-path src-tauri/Cargo.toml --bin sysctrl
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 npm run build:ui
 npm test
 npm run test:e2e
 npm run test:release
 ```
 
-The existing elevated disposable-VHD test stays ignored on this laptop. Passing mocks, image fixtures or UI tests does not satisfy the physical validation gate. See `disk-release-readiness.json` for explicit publication blockers.
-
-## Local verification, 2026-10-12
-
-- Windows disk-engine tests: 14 passed, including the actual console executable's confirmed apply and right/left relocation sequence.
-- Native app tests: 67 passed; 1 elevated disposable-VHD test intentionally ignored.
-- UI unit tests: 25 passed. App browser suite: 30 passed initially; the one outdated navigation assertion was corrected and its targeted rerun passed (31 cases covered).
-- Website browser tests: 5 passed. Website asset/account/download tests: 6 passed. Release tests: 6 passed.
-- App and website builds, native and engine Clippy checks, product configuration and QR payload verification passed.
-- No native app GUI/UAC launch, disk writes, restart, deployment or new public installer publication performed. Engine writes were limited to generated temporary image files.
-
-## Next engineering milestone
-
-2026-10-13 checkpoint: the native recovery worker now has a durable sequential executor, signed-job loading, GPT creation/relocation, fixed NTFS operations, and persistent boot preparation/restoration code. The image/executor/signing suite passes 23 tests; executor OS responses are mocks. A static-runtime worker builds. Microsoft evaluation media matches the published SHA256, and QEMU/ADK/WinPE tools are prepared locally. The complete VM restart workflow has not yet passed.
-
-The current Windows VM executor requires an offline target and a journal on a different untouched internal disk or optional USB. This avoids mounting a partly moved NTFS volume during recovery. Same-disk raw checkpoint storage is still an implementation milestone, not a universal USB requirement. Production physical writes remain disabled; this checkpoint must not be advertised as complete disk management.
-
-The provider refactor now uses immutable source/destination chunk manifests, two scratch banks, and full checkpoint verification only at startup/resumption and completion. The completion marker is a redundant journal. Signing, storage-range rejection and torn-record tests bring the image/signing suite to 18 passing tests. Windows API compilation is recorded separately from real NTFS or boot validation. Physical execution remains restricted to QEMU WinPE while integration proceeds.
-
-Implement a tested offline Windows volume adapter with current supported-size discovery, exclusive locking, NTFS shrink/grow/format, hibernation/encryption refusal and per-operation results. Then integrate the mover with an authenticated recovery job, persistent recovery boot management and completion verification in disposable bootable VMs. Do not expose physical relocation merely by opening a raw disk handle in the current file prototype.
+See `docs/disk-release-readiness.json` for publication blockers. Locally generated recovery media, Microsoft/QEMU binaries, VM images and evidence stay in ignored `.tools`; they are not redistributed in the repository or public downloads.

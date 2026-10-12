@@ -75,6 +75,18 @@ mod native {
             self.writable_recovery_policy(approval)?;
             let result: Readback = windows_storage::invoke(&Request::Online {
                 disk_guid: approval.job().disk.guid.clone(),
+                mount_partition_guids: approval
+                    .projected()
+                    .iter()
+                    .filter(|p| {
+                        matches!(
+                            p.type_guid.as_str(),
+                            "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7"
+                                | "de94bba4-06d1-4d40-a16a-bfd50179d6ac"
+                        )
+                    })
+                    .map(|p| p.guid.clone())
+                    .collect(),
             })?;
             if !result.verified {
                 return Err(bad(result.message));
@@ -459,6 +471,12 @@ mod native {
                     p.type_guid.as_str(),
                     "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7" | "de94bba4-06d1-4d40-a16a-bfd50179d6ac"
                 ) {
+                    gpt::verify_ntfs_geometry(
+                        &mut disk,
+                        p.offset,
+                        p.size,
+                        approval.job().disk.logical_sector,
+                    )?;
                     let v = snapshot
                         .volumes
                         .iter()
@@ -485,6 +503,7 @@ mod native {
         }
     }
     pub fn run_from_prepared_image(retry: bool) -> Result<Status, EngineError> {
+        let _lease = crate::system_lease::SystemLease::try_acquire()?;
         let trust_path = windows_storage::system_directory()?.join("SysCtrl/trust.json");
         let trust: crate::job::Trust = serde_json::from_slice(&fs::read(&trust_path)?)
             .map_err(|_| bad("Prepared image trust record is invalid"))?;

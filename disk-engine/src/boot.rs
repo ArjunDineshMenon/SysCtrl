@@ -10,6 +10,7 @@ pub struct BootInfo {
     pub recovery: bool,
     pub default_entry: String,
     pub timeout: u32,
+    pub current_entry: Option<String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -24,6 +25,9 @@ pub struct Prepared {
 #[serde(tag = "mode", rename_all = "snake_case")]
 enum Request<'a> {
     Describe,
+    DescribeFixture {
+        store: &'a str,
+    },
     Prepare {
         job: &'a RecoveryJob,
         trust: &'a Trust,
@@ -54,6 +58,14 @@ enum Request<'a> {
 }
 pub fn describe() -> Result<BootInfo, EngineError> {
     windows_storage::invoke_fixed(include_str!("boot.ps1"), &Request::Describe)
+}
+/// Read an explicit BCD test file inside the guarded QEMU recovery environment.
+/// This neither opens nor changes the host system boot store.
+pub fn describe_fixture(store: &str) -> Result<BootInfo, EngineError> {
+    windows_storage::invoke_fixed(
+        include_str!("boot.ps1"),
+        &Request::DescribeFixture { store },
+    )
 }
 pub fn prepare(
     approval: &VerifiedJob,

@@ -61,6 +61,13 @@ struct Fake {
     boot_failure: bool,
     restored: bool,
 }
+fn schedule(approval: &VerifiedJob, journal: &mut Journal) {
+    let mut status = recovery::load_or_initialize(approval, journal).unwrap();
+    assert_eq!(status.state, State::Prepared);
+    status.state = State::Scheduled;
+    journal.write(&status).unwrap();
+    journal.write(&status).unwrap();
+}
 impl Backend for Fake {
     fn preflight(&mut self, _approval: &VerifiedJob, _status: &Status) -> Result<(), EngineError> {
         Ok(())
@@ -119,6 +126,7 @@ fn interrupted_os_change_is_reconciled_without_duplicate_setter() {
         interrupt: true,
         ..Default::default()
     };
+    schedule(&approval, &mut journal);
     assert!(recovery::run(&approval, &mut journal, &mut backend, false).is_err());
     assert!(!backend.restored);
     assert_eq!(
@@ -146,6 +154,7 @@ fn rejection_requires_explicit_retry_and_never_restores_boot() {
         reject: true,
         ..Default::default()
     };
+    schedule(&approval, &mut journal);
     assert!(recovery::run(&approval, &mut journal, &mut backend, false).is_err());
     assert_eq!(backend.setters, 0);
     backend.reject = false;
@@ -165,6 +174,7 @@ fn final_and_boot_failures_keep_job_failed_and_cancellation_is_not_rollback() {
             final_failure: !boot_failure,
             ..Default::default()
         };
+        schedule(&approval, &mut journal);
         assert!(recovery::run(&approval, &mut journal, &mut backend, false).is_err());
         assert!(!backend.restored);
         assert_eq!(
@@ -189,4 +199,25 @@ fn cancellation_before_start_never_calls_backend() {
     );
     assert_eq!(backend.setters, 0);
     assert!(!backend.restored);
+}
+
+#[test]
+fn missing_or_preparing_journal_never_authorizes_writes() {
+    let dir = tempfile::tempdir().unwrap();
+    let approval = approval();
+    let mut journal = Journal::open(&dir.path().join("job.journal")).unwrap();
+    let mut backend = Fake::default();
+    assert!(recovery::run(&approval, &mut journal, &mut backend, true).is_err());
+    assert!(journal.read::<Status>().unwrap().is_none());
+    let mut status = recovery::load_or_initialize(&approval, &mut journal).unwrap();
+    assert_eq!(status.state, State::Prepared);
+    for phase in [State::Prepared, State::Preparing] {
+        status.state = phase.clone();
+        journal.write(&status).unwrap();
+        journal.write(&status).unwrap();
+        assert!(recovery::run(&approval, &mut journal, &mut backend, true).is_err());
+        assert_eq!(journal.read::<Status>().unwrap().unwrap().state, phase);
+        assert_eq!(backend.setters, 0);
+        assert!(!backend.restored);
+    }
 }

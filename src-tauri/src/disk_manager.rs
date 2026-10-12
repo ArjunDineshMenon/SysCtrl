@@ -305,6 +305,8 @@ impl DiskManager {
         if crate::disk_recovery::RECOVERY_RESERVED.load(std::sync::atomic::Ordering::SeqCst) {
             return Err(DiskError::new("recovery_pending", "A recovery batch is scheduled. Finish or cancel it before making another disk change."));
         }
+        let _process_lease = sysctrl_disk_engine::system_lease::SystemLease::try_acquire()
+            .map_err(|e| DiskError::new("busy", e.to_string()))?;
         let pending = {
             let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
             if state.busy {

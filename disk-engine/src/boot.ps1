@@ -15,15 +15,45 @@ function Require-Qemu {if(-not(Qemu)){throw 'Recovery boot writes are restricted
 function Bcd($arguments){& "$env:SystemRoot\System32\bcdedit.exe" @arguments | Out-Null;if($LASTEXITCODE-ne 0){throw 'Boot configuration command failed.'}}
 function Delete-OwnedEntry($id){& "$env:SystemRoot\System32\bcdedit.exe" /enum $id 2>$null | Out-Null;if($LASTEXITCODE-eq 0){Bcd @('/delete',$id)}}
 function Checked-Process($exe,$arguments){& $exe @arguments | Out-Null;if($LASTEXITCODE-ne 0){throw ('Recovery preparation command failed: '+[IO.Path]::GetFileName($exe))}}
-function Describe-Boot {
-    $open=CimCmdlets\Invoke-CimMethod -Namespace root/WMI -ClassName BcdStore -MethodName OpenStore -Arguments @{File=''}
+function Bcd-PathString([string]$value){'"'+$value.Replace('\','\\').Replace('"','\"')+'"'}
+function Bcd-Scope {
+    # The provider needs enabled privileges and impersonation. Returned embedded
+    # BcdObject values have no invocable instance path; resolve keyed instances.
+    Add-Type -AssemblyName System.Management
+    $options=[System.Management.ConnectionOptions]::new()
+    $options.Impersonation=[System.Management.ImpersonationLevel]::Impersonate
+    $options.EnablePrivileges=$true
+    $scope=[System.Management.ManagementScope]::new('root\WMI',$options)
+    $scope.Connect();return $scope
+}
+function Bcd-Object($scope,[string]$store,[string]$id){
+    $path=[System.Management.ManagementPath]::new(('BcdObject.Id='+(Bcd-PathString $id)+',StoreFilePath='+(Bcd-PathString $store)))
+    return [System.Management.ManagementObject]::new($scope,$path,$null)
+}
+function Bcd-Element($object,[uint32]$type){
+    $input=$object.GetMethodParameters('GetElement');$input.Type=$type
+    $out=$object.InvokeMethod('GetElement',$input,$null)
+    if(-not $out.ReturnValue){throw ('BCD element unavailable: '+$type)}
+    return $out.Element
+}
+function Describe-Boot([string]$store='') {
+    $scope=Bcd-Scope
+    $class=[System.Management.ManagementClass]::new($scope,[System.Management.ManagementPath]::new('BcdStore'),$null)
+    $input=$class.GetMethodParameters('OpenStore');$input.File=$store
+    $open=$class.InvokeMethod('OpenStore',$input,$null)
     if(-not $open.ReturnValue){throw 'BCD store could not be opened'}
-    $opened=CimCmdlets\Invoke-CimMethod -InputObject $open.Store -MethodName OpenObject -Arguments @{Id='{9dea862c-5cdd-4e70-acc1-f32b344d4795}'}
-    if(-not $opened.ReturnValue){throw 'Boot manager object unavailable'}
-    $default=CimCmdlets\Invoke-CimMethod -InputObject $opened.Object -MethodName GetElement -Arguments @{Type=[uint32]0x23000003}
-    $timeout=CimCmdlets\Invoke-CimMethod -InputObject $opened.Object -MethodName GetElement -Arguments @{Type=[uint32]0x25000004}
-    if(-not $default.ReturnValue -or -not $timeout.ReturnValue){throw 'Original boot preferences cannot be verified'}
-    return @{qemu=(Qemu);recovery=(Recovery);default_entry=(Guid-Text $default.Element.Id);timeout=[uint32]$timeout.Element.Integer}
+    $manager=Bcd-Object $scope $store '{9dea862c-5cdd-4e70-acc1-f32b344d4795}'
+    $default=Bcd-Element $manager 0x23000003
+    $timeout=Bcd-Element $manager 0x25000004
+    $current=$null
+    if(-not(Recovery)-and -not $store){
+        $opened=[System.Management.ManagementObject]::new($scope,[System.Management.ManagementPath]::new(('BcdStore.File='+(Bcd-PathString $store))),$null)
+        $input=$opened.GetMethodParameters('OpenObject');$input.Id='{fa926493-6f1c-4193-a414-58f0b2456d1e}'
+        $resolved=$opened.InvokeMethod('OpenObject',$input,$null)
+        if(-not $resolved.ReturnValue){throw 'Running Windows boot entry cannot be verified'}
+        $current=Guid-Text $resolved.Object.Id
+    }
+    return @{qemu=(Qemu);recovery=(Recovery);default_entry=(Guid-Text $default.Id);timeout=[uint32]$timeout.Integer;current_entry=$current}
 }
 function Storage-Root($job) {
     if([string]$job.job_id -cnotmatch '^[a-fA-F0-9]{32}$'){throw 'Invalid recovery job identifier'}
@@ -64,6 +94,12 @@ function Verify-Windows($job) {
     if(-not $registration.WindowsRE.WinreLocation.path -or [string]$registration.WindowsRE.WinreLocation.path -notmatch 'Recovery\\WindowsRE'){throw 'WinRE registration does not reference its recovery folder'}
 }
 if($r.mode-eq 'describe'){Describe-Boot|ConvertTo-Json -Compress;exit 0}
+if($r.mode-eq 'describe_fixture'){
+    Require-Qemu;if(-not(Recovery)){throw 'BCD fixture inspection requires the disposable recovery VM'}
+    $fixture=[IO.Path]::GetFullPath([string]$r.store)
+    if(-not [IO.File]::Exists($fixture)){throw 'BCD fixture file is absent'}
+    Describe-Boot $fixture|ConvertTo-Json -Compress;exit 0
+}
 Require-Qemu
 $job=$r.job;$entry='{'+(Guid-Text $job.boot.recovery_entry)+'}';$original='{'+(Guid-Text $job.boot.original_default)+'}'
 $root=Storage-Root $job
@@ -72,6 +108,7 @@ switch([string]$r.mode) {
  'prepare' {
     if(Recovery){throw 'Prepare the recovery image from the running disposable Windows VM'}
     $before=Describe-Boot;if($before.default_entry-ne (Guid-Text $job.boot.original_default)-or $before.timeout-ne [uint32]$job.boot.original_timeout){throw 'Boot preferences changed since review'}
+    if($before.current_entry-ne $before.default_entry){throw 'The default boot entry differs from the running Windows installation; this layout is not supported yet'}
     if(Test-Path -LiteralPath ($root+'\boot.wim')){throw 'A new recovery job directory is required'}
     $base=[IO.Path]::GetFullPath([string]$r.base_directory);$worker=[IO.Path]::GetFullPath([string]$r.worker_path)
     foreach($file in @(($base+'\sources\boot.wim'),($base+'\Boot\boot.sdi'),$worker)){if(-not [IO.File]::Exists($file)){throw 'Prepared Microsoft recovery image or native worker is missing'}}

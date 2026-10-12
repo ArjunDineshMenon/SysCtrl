@@ -102,6 +102,46 @@ fn four_kib_sectors_preserve_data_and_both_gpt_copies() {
             .unwrap(),
         expected
     );
+    gpt::verify_ntfs_geometry(
+        &mut image,
+        (TARGET * 4096) as u64,
+        (LENGTH * 4096) as u64,
+        4096,
+    )
+    .unwrap();
+}
+
+#[test]
+fn ntfs_driver_size_is_not_a_substitute_for_boot_record_readback() {
+    let (_dir, path, _, _) = fixture();
+    let mut image = SafeImage::open(&path).unwrap();
+    gpt::verify_ntfs_geometry(
+        &mut image,
+        (START * SECTOR) as u64,
+        (LENGTH * SECTOR) as u64,
+        512,
+    )
+    .unwrap();
+    assert!(gpt::verify_ntfs_geometry(
+        &mut image,
+        (START * SECTOR) as u64,
+        ((LENGTH + 1) * SECTOR) as u64,
+        512
+    )
+    .is_err());
+    image
+        .write_at(
+            ((START + LENGTH - 1) * SECTOR + 28) as u64,
+            &999u32.to_le_bytes(),
+        )
+        .unwrap();
+    assert!(gpt::verify_ntfs_geometry(
+        &mut image,
+        (START * SECTOR) as u64,
+        (LENGTH * SECTOR) as u64,
+        512
+    )
+    .is_err());
 }
 
 #[test]

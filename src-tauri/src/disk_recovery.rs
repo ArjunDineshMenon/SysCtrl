@@ -247,6 +247,8 @@ pub async fn get_disk_recovery_status(app: tauri::AppHandle) -> Result<JobReport
             let _guard = crate::privileges::SYSTEM_MUTATION_LOCK
                 .try_lock()
                 .map_err(|_| error("Another hardware operation is in progress"))?;
+            let _process_lease =
+                sysctrl_disk_engine::system_lease::SystemLease::try_acquire().map_err(error)?;
             native::verify_after_windows(&approval)?;
             sysctrl_disk_engine::boot::complete(&approval, &record.prepared).map_err(error)?;
             let mut journal = sysctrl_disk_engine::durable::Journal::open(
@@ -356,6 +358,8 @@ pub async fn cancel_disk_recovery(app: tauri::AppHandle) -> Result<JobReport, Di
             let _guard = crate::privileges::SYSTEM_MUTATION_LOCK
                 .try_lock()
                 .map_err(|_| error("Another hardware operation is in progress"))?;
+            let _process_lease =
+                sysctrl_disk_engine::system_lease::SystemLease::try_acquire().map_err(error)?;
             let record = read_record(&app)?.ok_or_else(|| error("No recovery job is prepared"))?;
             let (approval, state) = status(&record)?;
             if state.writes_started {
@@ -467,11 +471,18 @@ mod native {
         let parts = geometry(&snapshot)?;
         let mut limits = vec![];
         for p in &current.partitions {
-            if !plan.steps.iter().any(|s| s.partition_id == p.id) {
+            let affected = plan.steps.iter().any(|s| s.partition_id == p.id);
+            let ntfs_type =
+                p.is_data || p.gpt_type.as_deref() == Some("de94bba4-06d1-4d40-a16a-bfd50179d6ac");
+            if !affected && !ntfs_type {
                 continue;
             }
-            let fresh = windows_storage::inspect(&snapshot.disk.guid, Some(&part_guid(&p.id)?))
-                .map_err(error)?;
+            let partition_id = part_guid(&p.id)?;
+            let fresh = windows_storage::inspect(
+                &snapshot.disk.guid,
+                if affected { Some(&partition_id) } else { None },
+            )
+            .map_err(error)?;
             if fresh.disk != snapshot.disk {
                 return Err(error("Device identity changed during assessment"));
             }
@@ -493,6 +504,9 @@ mod native {
             {
                 return Err(error("Affected NTFS volume is unhealthy, encrypted, hibernated or cannot be verified"));
             }
+            if !affected {
+                continue;
+            }
             let minimum = v
                 .min_size
                 .ok_or_else(|| error("Current NTFS supported-size minimum is unavailable"))?;
@@ -504,9 +518,11 @@ mod native {
                 .iter()
                 .any(|s| s.partition_id == p.id && s.kind == "shrink" && s.to_size_bytes < minimum)
             {
-                return Err(error(
-                    "Requested shrink is below the actual NTFS allocation limit",
-                ));
+                return Err(error(format!(
+                    "{} cannot shrink below {} MiB under the current NTFS allocation limits",
+                    p.drive_letter.as_deref().unwrap_or("This volume"),
+                    minimum.div_ceil(1_048_576)
+                )));
             }
             limits.push(FilesystemLimit {
                 partition_guid: v.partition.guid.clone(),
@@ -600,6 +616,8 @@ mod native {
         if RECOVERY_RESERVED.load(Ordering::SeqCst) {
             return Err(error("Finish or cancel the existing recovery job first"));
         }
+        let _process_lease =
+            sysctrl_disk_engine::system_lease::SystemLease::try_acquire().map_err(error)?;
         if let Some(record) = read_record(app)? {
             let (_, state) = status(&record)?;
             if !matches!(
@@ -706,6 +724,14 @@ mod native {
         save_json(&root.join("approved-job.json"), &signed)?;
         save_json(&root.join("trust.json"), &record.trust)?;
         save_json(&root.join("prepared.json"), &record)?;
+        save_json(&index(app)?, &record)?;
+        let mut journal = sysctrl_disk_engine::durable::Journal::open(&root.join("job.journal"))
+            .map_err(error)?;
+        let mut state = sysctrl_disk_engine::recovery::load_or_initialize(&approval, &mut journal)
+            .map_err(error)?;
+        state.state = sysctrl_disk_engine::recovery::State::Preparing;
+        journal.write(&state).map_err(error)?;
+        journal.write(&state).map_err(error)?;
         for (i, operation) in job.operations.iter().enumerate() {
             if let job::Operation::Move { from, to, size, .. } = operation {
                 let directory = root.join(format!("operation-{i:04}"));
@@ -722,10 +748,6 @@ mod native {
                 .map_err(error)?;
             }
         }
-        let mut journal = sysctrl_disk_engine::durable::Journal::open(&root.join("job.journal"))
-            .map_err(error)?;
-        let mut state = sysctrl_disk_engine::recovery::load_or_initialize(&approval, &mut journal)
-            .map_err(error)?;
         state.state = sysctrl_disk_engine::recovery::State::Prepared;
         journal.write(&state).map_err(error)?;
         journal.write(&state).map_err(error)?;
@@ -813,6 +835,8 @@ mod native {
         if RECOVERY_RESERVED.load(Ordering::SeqCst) {
             return Err(error("A recovery job is already scheduled"));
         }
+        let _process_lease =
+            sysctrl_disk_engine::system_lease::SystemLease::try_acquire().map_err(error)?;
         let manager = app.state::<RecoveryManager>();
         let record = manager
             .prepared
@@ -856,7 +880,18 @@ mod native {
         journal.write(&state).map_err(error)?;
         journal.write(&state).map_err(error)?;
         RECOVERY_RESERVED.store(true, Ordering::SeqCst);
-        boot::schedule(&approval, &record.prepared).map_err(error)?;
+        if let Err(failure) = boot::schedule(&approval, &record.prepared) {
+            state.state = sysctrl_disk_engine::recovery::State::Failed;
+            state.error=Some(format!("Persistent recovery boot scheduling failed: {failure}. Cancel this job before making other disk changes."));
+            journal.write(&state).map_err(error)?;
+            journal.write(&state).map_err(error)?;
+            return Err(error(
+                state
+                    .error
+                    .as_deref()
+                    .unwrap_or("Recovery scheduling failed"),
+            ));
+        }
         let mut command = std::process::Command::new(
             windows_storage::system_directory()
                 .map_err(error)?
@@ -890,6 +925,7 @@ mod native {
         if !boot_info.qemu
             || boot_info.recovery
             || boot_info.default_entry != approval.job().boot.original_default
+            || boot_info.current_entry.as_deref() != Some(&approval.job().boot.original_default)
         {
             return Err(error("Normal Windows boot has not been verified"));
         }
@@ -907,6 +943,7 @@ mod native {
                 "Final GPT geometry or attributes differ from the reviewed layout",
             ));
         }
+        let mut raw = ReadOnlyDisk::open(snapshot.number).map_err(error)?;
         for operation in &approval.job().operations {
             let id = match operation {
                 job::Operation::Resize { partition_guid, .. }
@@ -918,6 +955,13 @@ mod native {
                 .iter()
                 .find(|v| &v.partition.guid == id)
                 .ok_or_else(|| error("Final volume missing"))?;
+            gpt::verify_ntfs_geometry(
+                &mut raw,
+                v.partition.offset,
+                v.partition.size,
+                snapshot.disk.logical_sector,
+            )
+            .map_err(error)?;
             if v.filesystem.as_deref() != Some("NTFS")
                 || v.health != "Healthy"
                 || v.encryption != "unencrypted"
@@ -926,6 +970,41 @@ mod native {
                 })
             {
                 return Err(error("Final NTFS readback failed"));
+            }
+        }
+        for operation in &approval.job().operations {
+            if let job::Operation::Create {
+                partition_guid,
+                label,
+                drive_letter,
+                ..
+            } = operation
+            {
+                // A later approved resize or move can change the newly
+                // created partition before Windows assigns its final letter.
+                let final_partition = approval
+                    .projected()
+                    .iter()
+                    .find(|p| &p.guid == partition_guid)
+                    .ok_or_else(|| error("Created partition absent from final approved layout"))?;
+                #[derive(Deserialize)]
+                struct Readback {
+                    verified: bool,
+                    message: String,
+                }
+                let result: Readback =
+                    windows_storage::invoke(&windows_storage::Request::FinalizeCreated {
+                        disk_guid: approval.job().disk.guid.clone(),
+                        partition_guid: partition_guid.clone(),
+                        offset: final_partition.offset,
+                        size: final_partition.size,
+                        label: label.clone(),
+                        drive_letter: drive_letter.clone(),
+                    })
+                    .map_err(error)?;
+                if !result.verified {
+                    return Err(error(result.message));
+                }
             }
         }
         Ok(())
