@@ -183,7 +183,7 @@ fn check_range(offset: u64, count: u64, length: u64) -> Result<()> {
     }
     Ok(())
 }
-pub(crate) fn checked_path(path: &Path, may_create: bool) -> Result<PathBuf> {
+pub fn checked_path(path: &Path, may_create: bool) -> Result<PathBuf> {
     let rendered = path.to_string_lossy();
     if rendered.starts_with("\\\\") || rendered.starts_with("//") || rendered.contains('\0') {
         return Err(invalid("Only local regular-file paths are supported"));
@@ -452,6 +452,7 @@ pub enum Checkpoint {
     DestinationSynced,
     DestinationVerified,
     CommitJournalSynced,
+    VerifiedProgress(u64),
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CopyReport {
@@ -708,6 +709,7 @@ pub fn run_provider_move(
                 .ok_or_else(|| recovery("Journal generation exhausted"))?;
             write_record(&mut journal, &record)?;
             checkpoint(Checkpoint::CommitJournalSynced)?;
+            checkpoint(Checkpoint::VerifiedProgress(record.completed_bytes))?;
         } else {
             if record.completed_bytes == spec.length {
                 break;

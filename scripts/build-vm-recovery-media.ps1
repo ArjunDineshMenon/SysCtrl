@@ -10,7 +10,7 @@ $pe=$adk+'\Windows Kits\10\Assessment and Deployment Kit\Windows Preinstallation
 $deploy=$adk+'\Windows Kits\10\Assessment and Deployment Kit\Deployment Tools\amd64\Oscdimg'
 $worker=$workspaceRootTask+'\disk-engine\target\release\sysctrl-disk-engine.exe'
 $wimlib=$workspaceRootTask+'\.tools\wimlib\wimlib-imagex.exe'
-foreach($file in @($worker,$wimlib,$pe+'\en-us\winpe.wim',$deploy+'\oscdimg.exe',$deploy+'\efisys_noprompt.bin')){if(-not(Test-Path -LiteralPath $file -PathType Leaf)){throw ('Missing build input: '+$file)}}
+foreach($file in @($worker,$wimlib,($pe+'\en-us\winpe.wim'),($deploy+'\oscdimg.exe'),($deploy+'\efisys_noprompt.bin'))){if(-not(Test-Path -LiteralPath $file -PathType Leaf)){throw ('Missing build input: '+$file)}}
 New-Item -ItemType Directory -Path $outputPath|Out-Null
 $media=$outputPath+'\media';New-Item -ItemType Directory -Path $media|Out-Null;Copy-Item -LiteralPath ($pe+'\Media\Boot'),($pe+'\Media\EFI') -Destination $media -Recurse
 foreach($file in @('bootmgr','bootmgr.efi')){if(Test-Path -LiteralPath ($pe+'\Media\'+$file)){Copy-Item -LiteralPath ($pe+'\Media\'+$file) -Destination $media}}

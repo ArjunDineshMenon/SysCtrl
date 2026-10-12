@@ -9,10 +9,14 @@ const START: usize = 2048;
 const LENGTH: usize = 6144;
 const TARGET: usize = 4096;
 fn fixture() -> (tempfile::TempDir, std::path::PathBuf, Vec<u8>, String) {
+    fixture_sector(SECTOR)
+}
+fn fixture_sector(sector: usize) -> (tempfile::TempDir, std::path::PathBuf, Vec<u8>, String) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("gpt.img");
     let total = 16384usize;
-    let mut disk = vec![0u8; total * SECTOR];
+    let table_sectors = 16384usize.div_ceil(sector);
+    let mut disk = vec![0u8; total * sector];
     disk[510..512].copy_from_slice(&[0x55, 0xaa]);
     disk[450] = 0xee;
     disk[454..458].copy_from_slice(&1u32.to_le_bytes());
@@ -31,15 +35,15 @@ fn fixture() -> (tempfile::TempDir, std::path::PathBuf, Vec<u8>, String) {
     entries[144..160].copy_from_slice(&[2; 16]);
     entries[160..168].copy_from_slice(&12288u64.to_le_bytes());
     entries[168..176].copy_from_slice(&14335u64.to_le_bytes());
-    for (at, other, table) in [(1, total - 1, 2), (total - 1, 1, total - 33)] {
-        let mut h = vec![0u8; SECTOR];
+    for (at, other, table) in [(1, total - 1, 2), (total - 1, 1, total - 1 - table_sectors)] {
+        let mut h = vec![0u8; sector];
         h[..8].copy_from_slice(b"EFI PART");
         h[8..12].copy_from_slice(&0x10000u32.to_le_bytes());
         h[12..16].copy_from_slice(&92u32.to_le_bytes());
         h[24..32].copy_from_slice(&(at as u64).to_le_bytes());
         h[32..40].copy_from_slice(&(other as u64).to_le_bytes());
-        h[40..48].copy_from_slice(&34u64.to_le_bytes());
-        h[48..56].copy_from_slice(&((total - 34) as u64).to_le_bytes());
+        h[40..48].copy_from_slice(&((2 + table_sectors) as u64).to_le_bytes());
+        h[48..56].copy_from_slice(&((total - 2 - table_sectors) as u64).to_le_bytes());
         h[56..72].fill(3);
         h[72..80].copy_from_slice(&(table as u64).to_le_bytes());
         h[80..84].copy_from_slice(&128u32.to_le_bytes());
@@ -47,27 +51,57 @@ fn fixture() -> (tempfile::TempDir, std::path::PathBuf, Vec<u8>, String) {
         h[88..92].copy_from_slice(&crc32(&entries).to_le_bytes());
         let crc = crc32(&h[..92]);
         h[16..20].copy_from_slice(&crc.to_le_bytes());
-        disk[at * SECTOR..(at + 1) * SECTOR].copy_from_slice(&h);
-        disk[table * SECTOR..table * SECTOR + entries.len()].copy_from_slice(&entries);
+        disk[at * sector..(at + 1) * sector].copy_from_slice(&h);
+        disk[table * sector..table * sector + entries.len()].copy_from_slice(&entries);
     }
-    let start = START * SECTOR;
-    let end = (START + LENGTH) * SECTOR;
+    let start = START * sector;
+    let end = (START + LENGTH) * sector;
     for (i, b) in disk[start..end].iter_mut().enumerate() {
         *b = ((i * 37 + i / 113) % 256) as u8;
     }
     // Synthetic NTFS boot records, not a mountable NTFS filesystem.
-    let mut boot = vec![0u8; SECTOR];
+    let mut boot = vec![0u8; sector];
     boot[3..11].copy_from_slice(b"NTFS    ");
-    boot[11..13].copy_from_slice(&(SECTOR as u16).to_le_bytes());
+    boot[11..13].copy_from_slice(&(sector as u16).to_le_bytes());
     boot[13] = 8;
     boot[28..32].copy_from_slice(&(START as u32).to_le_bytes());
     boot[40..48].copy_from_slice(&((LENGTH - 1) as u64).to_le_bytes());
     boot[510..512].copy_from_slice(&[0x55, 0xaa]);
-    disk[start..start + SECTOR].copy_from_slice(&boot);
-    disk[end - SECTOR..end].copy_from_slice(&boot);
+    disk[start..start + sector].copy_from_slice(&boot);
+    disk[end - sector..end].copy_from_slice(&boot);
     fs::write(&path, &disk).unwrap();
     let id = gpt::guid(&[1; 16]);
     (dir, path, disk, id)
+}
+
+#[test]
+fn four_kib_sectors_preserve_data_and_both_gpt_copies() {
+    let (dir, path, before, id) = fixture_sector(4096);
+    let job = dir.path().join("4k-job");
+    fs::create_dir(&job).unwrap();
+    transaction::prepare(&path, &job, 4096, &id, TARGET as u64).unwrap();
+    assert!(transaction::execute(&path, &job).unwrap().gpt_verified);
+    let mut image = SafeImage::open(&path).unwrap();
+    let layout = gpt::inspect(&mut image, 4096).unwrap();
+    assert_eq!(
+        layout
+            .partitions
+            .iter()
+            .find(|p| p.id == id)
+            .unwrap()
+            .first_lba,
+        TARGET as u64
+    );
+    let mut expected = before[START * 4096..(START + LENGTH) * 4096].to_vec();
+    expected[28..32].copy_from_slice(&(TARGET as u32).to_le_bytes());
+    expected[(LENGTH - 1) * 4096 + 28..(LENGTH - 1) * 4096 + 32]
+        .copy_from_slice(&(TARGET as u32).to_le_bytes());
+    assert_eq!(
+        image
+            .read_at((TARGET * 4096) as u64, expected.len())
+            .unwrap(),
+        expected
+    );
 }
 
 #[test]
@@ -256,7 +290,7 @@ fn executable_worker_moves_right_then_left_and_requires_confirmation() {
 }
 #[test]
 fn every_metadata_interruption_can_resume_forward() {
-    for stop in 1..=19 {
+    for stop in 1..=22 {
         let (dir, path, before, id) = fixture();
         let jobs = dir.path().join("job");
         fs::create_dir(&jobs).unwrap();

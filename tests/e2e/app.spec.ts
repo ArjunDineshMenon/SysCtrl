@@ -89,7 +89,7 @@ interface NativeUiMock {
 }
 type MockWindow = Window & typeof globalThis & { __SYSCTRL_UI_TEST__: NativeUiMock };
 
-async function mockNative(page: Page, options: { holdDisk?: boolean; holdTuning?: boolean; amd?: boolean; holdResize?: boolean; blockedExpansion?: boolean; routeFixture?: boolean; diskWarnings?: string[]; administrator?: boolean; hardwareUnvalidated?: boolean; cpuUnavailable?: boolean; cpuReadbackMismatch?: boolean; savedCpu?: boolean; staleBatch?: boolean } = {}) {
+async function mockNative(page: Page, options: { recoveryVm?: boolean; holdDisk?: boolean; holdTuning?: boolean; amd?: boolean; holdResize?: boolean; blockedExpansion?: boolean; routeFixture?: boolean; diskWarnings?: string[]; administrator?: boolean; hardwareUnvalidated?: boolean; cpuUnavailable?: boolean; cpuReadbackMismatch?: boolean; savedCpu?: boolean; staleBatch?: boolean } = {}) {
   await page.addInitScript(({ inventory, tuningDevice, snapshot, specs, settings, options }) => {
     const state: NativeUiMock = { calls: [], holdDisk: !!options.holdDisk, holdTuning: !!options.holdTuning, diskError: null, tuningError: null };
     const target = window as MockWindow & { isTauri: boolean; __TAURI_INTERNALS__: unknown; __TAURI_EVENT_PLUGIN_INTERNALS__: unknown };
@@ -97,6 +97,13 @@ async function mockNative(page: Page, options: { holdDisk?: boolean; holdTuning?
     let nextCallback = 1; let nextPlan = 40;
     const callbacks = new Map<number, (event: unknown) => void>(); const timers = new Map<number, ReturnType<typeof setInterval>>();
     const clone = <T,>(value: T): T => structuredClone(value);
+    let lastBatch: any = null;
+    let recoveryJob: any = { state: 'unavailable', can_schedule: false, blockers: [], job_id: null, operation_index: 0, operation_count: 0, writes_started: false, results: [], error: null, reviewed_plan: null };
+    if (options.recoveryVm) {
+      const storage = clone(inventory.disks[0]); storage.id = 'vm-storage'; storage.number = 4; storage.size_bytes = 8 * 1024 ** 3;
+      storage.partitions = [{ ...clone(storage.partitions[0]), id: 'vm-storage-partition', size_bytes: 7 * 1024 ** 3, free_bytes: 6 * 1024 ** 3, encryption_status: 'unencrypted', drive_letter: 'S' }];
+      inventory.disks.push(storage);
+    }
     if (options.routeFixture) {
       const first = inventory.disks[0].partitions[0]; first.size_bytes = 500 * 1048576;
       inventory.disks[0].partitions.push({ ...clone(first), id: 'ui-test-recovery', number: 2, offset_bytes: 501 * 1048576, size_bytes: 100 * 1048576, drive_letter: null, label: 'Recovery', is_data: false, is_hidden: true, readonly_reason: 'Recovery partition', min_size_bytes: null, max_size_bytes: null });
@@ -125,6 +132,17 @@ async function mockNative(page: Page, options: { holdDisk?: boolean; holdTuning?
           case 'get_capabilities': return { platform: 'windows', experimental: false, administrator: options.administrator ?? true, administrator_required: true, fan_control: false, gpu_sensors: true, updates_configured: false, metrics_status: 'disabled', settings_warning: null, tray_available: false, storage_analyzer: true, overclocking: true, undervolting: false, partition_writes: true };
           case 'get_storage_scan': return null;
           case 'get_disk_inventory': return clone(inventory);
+          case 'get_disk_recovery_status': return clone(recoveryJob);
+          case 'prepare_disk_recovery': {
+            if (!args.acknowledgeBackupWarning || args.planId !== 'ui-review') throw new Error('Invalid review approval');
+            const reviewed = { ...clone(lastBatch), plan_id: 'ui-reviewed-ready', can_schedule: true, confirmation_text: 'APPLY VMREVIEW', blockers: [], recovery_readiness: { execution_scope: 'qemu_validation', recovery_image_prepared: true, safe_storage_verified: true, blockers: [] } };
+            recoveryJob = { ...recoveryJob, state: 'prepared', can_schedule: true, job_id: 'ui-job', operation_count: 1, reviewed_plan: reviewed }; return clone(recoveryJob);
+          }
+          case 'schedule_disk_batch': {
+            if (args.planId !== 'ui-reviewed-ready' || args.confirmation !== 'APPLY VMREVIEW' || !args.acknowledgeBackupWarning || 'draft' in args) throw new Error('Exact immutable review required');
+            recoveryJob = { ...recoveryJob, state: 'scheduled', can_schedule: false, reviewed_plan: null }; return clone(recoveryJob);
+          }
+          case 'cancel_disk_recovery': recoveryJob = { ...recoveryJob, state: 'cancelled', can_schedule: false, reviewed_plan: null }; return clone(recoveryJob);
           case 'inspect_disk_resize': return new Promise(resolve => {
             state.finishResize = () => resolve({ disk_id: 'ui-test-disk', partition_id: 'ui-test-partition', current_size_bytes: 600 * 1048576,
               min_size_bytes: 200 * 1048576, max_size_bytes: (options.blockedExpansion ? 600 : 1022) * 1048576,
@@ -161,7 +179,8 @@ async function mockNative(page: Page, options: { holdDisk?: boolean; holdTuning?
             }
             const end = Math.max(...projected.partitions.map(p => p.offset_bytes + p.size_bytes));
             projected.unallocated_ranges = [{ offset_bytes: end, size_bytes: projected.size_bytes - 1048576 - end }];
-            return { projected, steps: args.draft.edits.map((edit: any) => ({ description: `Pending ${edit.kind}` })), requires_recovery: true, can_schedule: false, blockers: ['Physical recovery execution is unfinished.'], confirmation_text: 'APPLY DISK 3' };
+            lastBatch = { plan_id: 'ui-review', geometry_digest: 'ui-geometry', expires_at_ms: Date.now() + 600000, filesystem_limits: [], recovery_readiness: { execution_scope: options.recoveryVm ? 'qemu_validation' : 'unavailable', recovery_image_prepared: false, safe_storage_verified: false, blockers: ['Physical recovery execution is unfinished.'] }, projected, steps: args.draft.edits.map((edit: any) => ({ description: `Pending ${edit.kind}` })), requires_recovery: true, can_schedule: false, blockers: ['Physical recovery execution is unfinished.'], confirmation_text: 'APPLY DISK 3' };
+            return clone(lastBatch);
           }
           default: throw new Error(`Unexpected UI test command: ${name}`);
         }
@@ -472,4 +491,50 @@ test('closing a popup discards a delayed resize assessment', async ({ page }) =>
   await expect(dialog.getByRole('slider', { name: 'Right partition edge', exact: true })).toBeDisabled();
   await page.keyboard.press('Escape'); await page.evaluate(() => (window as MockWindow).__SYSCTRL_UI_TEST__.finishResize!());
   await expect(dialog).toHaveCount(0); expect(await writeCalls(page, 'preview_disk_operation')).toHaveLength(0);
+});
+
+async function prepareRecoveryUi(page: Page) {
+  await mockNative(page, { recoveryVm: true }); await diskTools(page);
+  const panel = page.getByRole('region', { name: 'Pending partition changes' });
+  await panel.getByRole('group', { name: 'Proposed disk layout' }).getByRole('button').first().click();
+  await page.getByLabel('Popup partition size (MiB)', { exact: true }).fill('400');
+  await page.getByRole('button', { name: 'Add pending change' }).click();
+  await panel.getByRole('button', { name: 'Review pending changes' }).click();
+  await expect(panel.getByRole('button', { name: 'Prepare recovery environment' })).toBeDisabled();
+  await page.getByLabel('Recovery storage', { exact: true }).selectOption({ index: 1 });
+  await page.getByLabel('Verified WinPE base folder').fill('S:\\WinPE');
+  await page.getByLabel('Native recovery worker path').fill('S:\\worker.exe');
+  await page.getByRole('checkbox', { name: /I understand that interruption/ }).check();
+  await page.getByRole('button', { name: 'Prepare recovery environment' }).click();
+  await expect(page.getByRole('heading', { name: 'Recovery job: prepared' })).toBeVisible();
+  return panel;
+}
+test('recovery scheduling uses the prepared immutable review and exact confirmation', async ({ page }) => {
+  const panel = await prepareRecoveryUi(page);
+  await expect(panel.getByRole('button', { name: 'Undo last change' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Apply and restart' })).toBeDisabled();
+  await page.getByRole('checkbox', { name: /I understand that interruption/ }).check();
+  const confirmation = page.getByLabel('Type APPLY VMREVIEW to confirm this exact batch');
+  await confirmation.fill('APPLY'); await expect(page.getByRole('button', { name: 'Apply and restart' })).toBeDisabled();
+  await confirmation.fill('APPLY VMREVIEW'); await page.getByRole('button', { name: 'Apply and restart' }).click();
+  await expect(page.getByRole('heading', { name: 'Recovery job: scheduled' })).toBeVisible();
+  const calls = await writeCalls(page, 'schedule_disk_batch'); expect(calls).toHaveLength(1);
+  expect(calls[0].args).toEqual({ planId: 'ui-reviewed-ready', confirmation: 'APPLY VMREVIEW', acknowledgeBackupWarning: true });
+  expect(await writeCalls(page, 'apply_disk_operation')).toHaveLength(0);
+});
+test('cancellation before recovery execution unlocks the draft without scheduling', async ({ page }) => {
+  const panel = await prepareRecoveryUi(page);
+  await page.getByRole('button', { name: 'Cancel recovery job before execution' }).click();
+  await expect(page.getByRole('heading', { name: 'Recovery job: cancelled' })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Undo last change' })).toBeEnabled();
+  expect(await writeCalls(page, 'schedule_disk_batch')).toHaveLength(0);
+});
+test('an expired prepared review cannot schedule a recovery restart', async ({ page }) => {
+  await page.clock.install(); await prepareRecoveryUi(page);
+  await page.getByRole('checkbox', { name: /I understand that interruption/ }).check();
+  await page.getByLabel('Type APPLY VMREVIEW to confirm this exact batch').fill('APPLY VMREVIEW');
+  await page.clock.fastForward(600001);
+  await expect(page.getByText('This review expired.', { exact: false })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Apply and restart' })).toBeDisabled();
+  expect(await writeCalls(page, 'schedule_disk_batch')).toHaveLength(0);
 });

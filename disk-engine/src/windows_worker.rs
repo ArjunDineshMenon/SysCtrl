@@ -75,6 +75,29 @@ mod native {
             }
             Ok(())
         }
+        fn check_volume(&self, approval: &VerifiedJob, id: &str) -> Result<(), EngineError> {
+            let snapshot = self.snapshot(approval)?;
+            let v = snapshot
+                .volumes
+                .iter()
+                .find(|v| v.partition.guid == id)
+                .ok_or_else(|| bad("Affected NTFS volume missing"))?;
+            if v.filesystem.as_deref() != Some("NTFS")
+                || v.health != "Healthy"
+                || v.encryption != "unencrypted"
+                || v.hibernated
+                || !crate::windows_device::volume_is_clean(
+                    v.path
+                        .as_deref()
+                        .ok_or_else(|| bad("Affected volume path missing"))?,
+                )?
+            {
+                return Err(bad(
+                    "Affected NTFS volume is dirty, unhealthy, encrypted or hibernated",
+                ));
+            }
+            Ok(())
+        }
     }
     impl Backend for WindowsBackend {
         fn preflight(
@@ -232,6 +255,7 @@ mod native {
                     before_size,
                     size,
                 } => {
+                    self.check_volume(approval, partition_guid)?;
                     let result: Readback = windows_storage::invoke(&Request::Resize {
                         disk_guid: approval.job().disk.guid.clone(),
                         partition_guid: partition_guid.clone(),
@@ -250,6 +274,9 @@ mod native {
                     to,
                     size,
                 } => {
+                    if status.active_move.is_none() {
+                        self.check_volume(approval, partition_guid)?;
+                    }
                     self.offline(approval)?;
                     let mut disk = WindowsDisk::open(approval)?;
                     let plan = if let Some(plan) = &status.active_move {
@@ -425,6 +452,11 @@ mod native {
                         || v.health != "Healthy"
                         || v.encryption != "unencrypted"
                         || v.hibernated
+                        || !crate::windows_device::volume_is_clean(
+                            v.path
+                                .as_deref()
+                                .ok_or_else(|| bad("Final volume path missing"))?,
+                        )?
                     {
                         return Err(bad("Final NTFS health or encryption verification failed"));
                     }
@@ -473,25 +505,9 @@ mod native {
         Ok(status)
     }
     fn trusted_storage_root(trust: &crate::job::Trust) -> Result<PathBuf, EngineError> {
-        let snapshot = windows_storage::inspect(&trust.storage.disk_guid, None)?;
-        if !snapshot.recovery || !snapshot.qemu {
-            return Err(bad("Worker requires the prepared QEMU WinPE image"));
-        }
-        let volume = snapshot
-            .volumes
-            .iter()
-            .find(|v| {
-                v.partition.guid == trust.storage.partition_guid
-                    && v.partition.offset == trust.storage.range.offset
-                    && v.partition.size == trust.storage.range.length
-            })
-            .ok_or_else(|| bad("Prepared recovery storage identity changed"))?;
-        let path = volume
-            .path
-            .as_deref()
-            .ok_or_else(|| bad("Recovery storage path missing"))?;
-        // Windows file providers require a normal drive path. Prepared storage
-        // retains an access path; resolve it using the dedicated fixed script.
+        crate::windows_device::require_qemu_recovery_context()?;
+        // OfflineAll also keeps the untouched journal disk offline. Resolve and
+        // mount only its approved extents before asking for a volume path.
         #[derive(serde::Serialize)]
         struct Locate<'a> {
             mode: &'static str,
@@ -504,9 +520,6 @@ mod native {
                 trust,
             },
         )?;
-        if path.is_empty() {
-            return Err(bad("Empty recovery volume path"));
-        }
         let root = PathBuf::from(result);
         crate::copy::checked_path(&root, false)?;
         Ok(root)

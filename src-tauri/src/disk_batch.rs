@@ -37,7 +37,7 @@ pub enum DiskBatchEdit {
         gap_offset_bytes: u64,
     },
 }
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DiskBatchStep {
     pub kind: String,
     pub partition_id: String,
@@ -47,8 +47,13 @@ pub struct DiskBatchStep {
     pub to_size_bytes: u64,
     pub description: String,
 }
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DiskBatchPlan {
+    pub plan_id: Option<String>,
+    pub geometry_digest: Option<String>,
+    pub expires_at_ms: Option<u64>,
+    pub filesystem_limits: Vec<sysctrl_disk_engine::review::FilesystemLimit>,
+    pub recovery_readiness: sysctrl_disk_engine::review::Readiness,
     pub projected: DiskDevice,
     pub steps: Vec<DiskBatchStep>,
     pub requires_recovery: bool,
@@ -63,7 +68,7 @@ pub struct DiskRecoveryJob {
     pub blockers: Vec<String>,
 }
 pub fn recovery_status() -> DiskRecoveryJob {
-    DiskRecoveryJob {state:"unavailable",can_schedule:false,blockers:vec!["Partition relocation currently executes on regular disk-image files only. The Windows recovery worker, NTFS resize adapter and physical disk validation are unfinished. No restart can be scheduled.".into()]}
+    DiskRecoveryJob {state:"unavailable",can_schedule:false,blockers:vec!["The native Windows recovery executor is under disposable-VM validation. Physical disk operations remain unavailable until boot, interruption and dedicated hardware tests pass. Same-disk checkpoint storage is unfinished.".into()]}
 }
 fn geometry(d: &DiskDevice) -> Result<(), DiskError> {
     if d.size_bytes > 9_007_199_254_740_991 || d.size_bytes < 64 * MIB || d.partitions.len() > 128 {
@@ -211,7 +216,7 @@ fn resize(
     d.partitions[index] = p;
     gaps(d)
 }
-fn signature(d: &DiskDevice) -> serde_json::Value {
+pub(crate) fn signature(d: &DiskDevice) -> serde_json::Value {
     serde_json::json!([
         d.id,
         d.size_bytes,
@@ -408,6 +413,16 @@ pub fn preview(draft: &DiskDraft, current: &DiskDevice) -> Result<DiskBatchPlan,
         }
     }
     Ok(DiskBatchPlan {
+        plan_id: None,
+        geometry_digest: None,
+        expires_at_ms: None,
+        filesystem_limits: vec![],
+        recovery_readiness: sysctrl_disk_engine::review::Readiness {
+            execution_scope: "unavailable".into(),
+            recovery_image_prepared: false,
+            safe_storage_verified: false,
+            blockers: recovery_status().blockers,
+        },
         projected: disk,
         steps,
         requires_recovery: !draft.edits.is_empty(),
@@ -431,17 +446,15 @@ pub async fn preview_disk_batch(
             .iter()
             .find(|d| d.id == draft.baseline.id)
             .ok_or_else(|| error("Disk is no longer present"))?;
-        preview(&draft, current)
+        let plan = preview(&draft, current)?;
+        app.state::<crate::disk_recovery::RecoveryManager>()
+            .review(draft, current, plan)
     })
     .await
     .map_err(|_| error("Disk planner could not finish"))?
 }
-#[tauri::command]
-pub fn get_disk_recovery_status() -> DiskRecoveryJob {
-    recovery_status()
-}
-#[tauri::command]
-pub fn schedule_disk_batch(
+#[cfg(test)]
+pub fn unsupported_schedule(
     draft: DiskDraft,
     confirmation: String,
 ) -> Result<DiskRecoveryJob, DiskError> {
@@ -661,7 +674,7 @@ mod tests {
         current.number = 11;
         assert!(preview(&request, &current).is_ok());
         assert_eq!(
-            schedule_disk_batch(request, "APPLY DISK 11".into())
+            unsupported_schedule(request, "APPLY DISK 11".into())
                 .unwrap_err()
                 .code,
             "recovery_unavailable"

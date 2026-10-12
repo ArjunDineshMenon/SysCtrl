@@ -3,6 +3,7 @@ import { command, errorMessage } from '../bridge';
 import { bytes } from '../format';
 import { partitionName } from '../diskLayout';
 import DiskPartitionDialog from './DiskPartitionDialog';
+import DiskRecoveryWorkflow from './DiskRecoveryWorkflow';
 import type { DiskBatchEdit, DiskBatchPlan, DiskDraft, DiskInventory, DiskRequest } from '../types';
 const KEY = 'sysctrl.disk-draft.v1';
 function restoreDraft(): DiskDraft | null {
@@ -18,6 +19,7 @@ export default function DiskBatchPlanner({ inventory }: { inventory: DiskInvento
   const [diskId, setDiskId] = useState(draft?.baseline.id ?? inventory.disks[0]?.id ?? '');
   const [plan, setPlan] = useState<DiskBatchPlan | null>(null);
   const [busy, setBusy] = useState(false);
+  const [recoveryLocked, setRecoveryLocked] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [storageError, setStorageError] = useState<string | null>(null);
   const [review, setReview] = useState(false);
@@ -37,7 +39,7 @@ export default function DiskBatchPlanner({ inventory }: { inventory: DiskInvento
   }, [draft, inventory]);
   const projected = plan?.projected ?? actual;
   function append(edit: DiskBatchEdit) {
-    if (!actual || busy) return;
+    if (!actual || busy || recoveryLocked) return;
     setDraft(previous => ({ schema_version: 1, baseline: previous?.baseline ?? actual, edits: [...(previous?.edits ?? []), edit] }));
     setEditor(null);
   }
@@ -53,17 +55,18 @@ export default function DiskBatchPlanner({ inventory }: { inventory: DiskInvento
   return <section className="panel" aria-label="Pending partition changes">
     <div className="panel-heading"><h2>Plan partition changes</h2><span>{count} pending</span></div>
     <p className="muted">Edit the proposed layout, then review the complete batch. Drafts never change your disks.</p>
-    <p className="notice warning">The image-file mover is in development. Applying batches to physical disks and restarting into recovery are not available yet.</p>
+    <p className="notice warning">The native recovery executor is under disposable-VM validation. Physical disk batches remain unavailable until boot, interruption and hardware testing pass.</p>
     {storageError && <p role="alert">{storageError}</p>}{error && <p className="notice warning" role="alert">{error} Undo the last edit or discard this draft to continue.</p>}
-    <label>Planning drive<select aria-label="Planning drive" value={diskId} disabled={busy || count > 0} onChange={e => { setDiskId(e.target.value); setDraft(null); }}>{inventory.disks.map(d => <option key={d.id} value={d.id}>Disk {d.number} - {d.name}</option>)}</select></label>
+    <label>Planning drive<select aria-label="Planning drive" value={diskId} disabled={busy || recoveryLocked || count > 0} onChange={e => { setDiskId(e.target.value); setDraft(null); }}>{inventory.disks.map(d => <option key={d.id} value={d.id}>Disk {d.number} - {d.name}</option>)}</select></label>
     {!actual && <p role="alert">The saved draft's disk is not present. No operation can run.</p>}
     {projected && <div className="disk-map" role="group" aria-label="Proposed disk layout">
-      {[...projected.partitions.map(p => ({ offset: p.offset_bytes, size: p.size_bytes, name: partitionName(p), id: p.id })), ...projected.unallocated_ranges.map(g => ({ offset: g.offset_bytes, size: g.size_bytes, name: 'Unallocated', id: null }))].sort((a, b) => a.offset - b.offset).map(segment => <button key={`${segment.offset}:${segment.id}`} className={`disk-segment ${segment.id ? '' : 'free'}`} style={{ flexGrow: segment.size / projected.size_bytes * 100, flexBasis: 0 }} disabled={busy || !!error || !!projected.readonly_reason} onClick={() => setEditor(segment.id ? { kind: 'partition', id: segment.id } : { kind: 'space', offset: segment.offset })}><strong>{segment.name}</strong><span>{bytes(segment.size)}</span></button>)}
+      {[...projected.partitions.map(p => ({ offset: p.offset_bytes, size: p.size_bytes, name: partitionName(p), id: p.id })), ...projected.unallocated_ranges.map(g => ({ offset: g.offset_bytes, size: g.size_bytes, name: 'Unallocated', id: null }))].sort((a, b) => a.offset - b.offset).map(segment => <button key={`${segment.offset}:${segment.id}`} className={`disk-segment ${segment.id ? '' : 'free'}`} style={{ flexGrow: segment.size / projected.size_bytes * 100, flexBasis: 0 }} disabled={busy || recoveryLocked || !!error || !!projected.readonly_reason} onClick={() => setEditor(segment.id ? { kind: 'partition', id: segment.id } : { kind: 'space', offset: segment.offset })}><strong>{segment.name}</strong><span>{bytes(segment.size)}</span></button>)}
     </div>}
     {busy && <p role="status">Validating the pending layout...</p>}
     {count > 0 && <ol aria-label="Pending edits">{draft!.edits.map((edit, index) => <li key={index}>{edit.kind === 'create' ? `Create ${edit.label || 'new drive'} (${bytes(edit.size_bytes)})` : edit.kind === 'resize' ? `Resize / move partition to ${bytes(edit.size_bytes)}` : 'Extend into selected unallocated space'}</li>)}</ol>}
-    <div className="disk-operation-actions"><button className="button secondary" disabled={busy || !count} onClick={() => setDraft(d => d ? { ...d, edits: d.edits.slice(0, -1) } : null)}>Undo last change</button><button className="button secondary" disabled={busy || !draft} onClick={() => { setDraft(null); setDiskId(inventory.disks[0]?.id ?? ''); }}>Discard all</button><button className="button primary" disabled={busy || !plan || !count || !!error} onClick={() => setReview(true)}>Review pending changes</button></div>
-    {review && plan && <div className="disk-review"><h3>Review partition batch</h3><ol>{plan.steps.map((step, i) => <li key={i}>{step.description}</li>)}</ol><p>Keep a backup and connect to power. A backup is recommended, but will not be mandatory. Optional USB recovery can be used if safe internal recovery storage is unavailable.</p>{plan.blockers.map(reason => <p className="notice warning" key={reason}>{reason}</p>)}<button className="button primary" disabled>Apply and restart</button></div>}
-    {editor && projected && <DiskPartitionDialog disk={projected} selection={editor} draftMode canWrite={!busy && !error} usedLetters={inventory.disks.flatMap(d => (d.id === projected.id ? projected : d).partitions.flatMap(p => p.drive_letter ? [p.drive_letter] : []))} onClose={() => setEditor(null)} onReview={queue} onDraftExtend={(partition_id, gap_offset_bytes) => append({ kind: 'extend_into', partition_id, gap_offset_bytes })} />}
+    <div className="disk-operation-actions"><button className="button secondary" disabled={busy || recoveryLocked || !count} onClick={() => setDraft(d => d ? { ...d, edits: d.edits.slice(0, -1) } : null)}>Undo last change</button><button className="button secondary" disabled={busy || recoveryLocked || !draft} onClick={() => { setDraft(null); setDiskId(inventory.disks[0]?.id ?? ''); }}>Discard all</button><button className="button primary" disabled={busy || !plan || !count || !!error} onClick={() => setReview(true)}>Review pending changes</button></div>
+    {review && plan && <div className="disk-review"><h3>Review partition batch</h3><ol>{plan.steps.map((step, i) => <li key={i}>{step.description}</li>)}</ol><p>Keep a backup and connect to power. Safe recovery and scratch storage must survive every operation in the batch.</p>{plan.blockers.map(reason => <p className="notice warning" key={reason}>{reason}</p>)}</div>}
+    <DiskRecoveryWorkflow inventory={inventory} plan={review ? plan : null} onPrepared={setPlan} onLocked={setRecoveryLocked} />
+    {editor && projected && <DiskPartitionDialog disk={projected} selection={editor} draftMode canWrite={!busy && !recoveryLocked && !error} usedLetters={inventory.disks.flatMap(d => (d.id === projected.id ? projected : d).partitions.flatMap(p => p.drive_letter ? [p.drive_letter] : []))} onClose={() => setEditor(null)} onReview={queue} onDraftExtend={(partition_id, gap_offset_bytes) => append({ kind: 'extend_into', partition_id, gap_offset_bytes })} />}
   </section>;
 }

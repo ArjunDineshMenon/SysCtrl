@@ -68,6 +68,7 @@ pub enum CommitCheckpoint {
     MetadataWritten(usize),
     MetadataSynced(usize),
     MetadataVerified(usize),
+    CopyProgress { completed: u64, total: u64 },
 }
 #[derive(Debug, Serialize)]
 pub struct JobResult {
@@ -137,7 +138,15 @@ pub fn execute_provider(
             &directory.join("copy.manifest"),
             &plan.spec,
             Some(&plan.original_sha256),
-            |_| Ok(()),
+            |at| {
+                if let copy::Checkpoint::VerifiedProgress(completed) = at {
+                    checkpoint(CommitCheckpoint::CopyProgress {
+                        completed,
+                        total: plan.spec.length,
+                    })?;
+                }
+                Ok(())
+            },
         )?;
         let record = Copied {
             plan_sha256: plan_sha256.clone(),

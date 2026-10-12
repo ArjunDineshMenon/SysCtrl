@@ -73,7 +73,7 @@ switch([string]$r.mode) {
     $before=Describe-Boot;if($before.default_entry-ne (Guid-Text $job.boot.original_default)-or $before.timeout-ne [uint32]$job.boot.original_timeout){throw 'Boot preferences changed since review'}
     if(Test-Path -LiteralPath ($root+'\boot.wim')){throw 'A new recovery job directory is required'}
     $base=[IO.Path]::GetFullPath([string]$r.base_directory);$worker=[IO.Path]::GetFullPath([string]$r.worker_path)
-    foreach($file in @($base+'\sources\boot.wim',$base+'\Boot\boot.sdi',$worker)){if(-not [IO.File]::Exists($file)){throw 'Prepared Microsoft recovery image or native worker is missing'}}
+    foreach($file in @(($base+'\sources\boot.wim'),($base+'\Boot\boot.sdi'),$worker)){if(-not [IO.File]::Exists($file)){throw 'Prepared Microsoft recovery image or native worker is missing'}}
     New-Item -ItemType Directory -Path $root -Force|Out-Null
     Checked-Process "$env:SystemRoot\System32\icacls.exe" @($root,'/inheritance:r','/grant:r','*S-1-5-18:(OI)(CI)F','*S-1-5-32-544:(OI)(CI)F')
     Copy-Item -LiteralPath ($base+'\sources\boot.wim') -Destination ($root+'\boot.wim');Copy-Item -LiteralPath ($base+'\Boot\boot.sdi') -Destination ($root+'\boot.sdi')
@@ -107,6 +107,7 @@ switch([string]$r.mode) {
  }
  'verify' {if(-not(Recovery)){throw 'Offline boot verification requires recovery'};Verify-Windows $job;$true|ConvertTo-Json -Compress;exit 0}
  'restore' {if(-not(Recovery)){throw 'Automatic boot restoration requires recovery'};Verify-Windows $job;Bcd @('/default',$original);Bcd @('/timeout',([string]$job.boot.original_timeout));$after=Describe-Boot;if($after.default_entry-ne (Guid-Text $job.boot.original_default)){throw 'Normal boot readback failed'};$true|ConvertTo-Json -Compress;exit 0}
- 'cancel' {if(Recovery){throw 'Cancel before recovery execution from Windows'};Bcd @('/default',$original);Bcd @('/timeout',([string]$job.boot.original_timeout));Bcd @('/delete',$entry);Bcd @('/delete',('{'+(Guid-Text $r.prepared.ramdisk_options)+'}'));$true|ConvertTo-Json -Compress;exit 0}
+ 'cancel' {if(Recovery){throw 'Cancel before recovery execution from Windows'};$before=Describe-Boot;if($before.default_entry -notin @((Guid-Text $job.boot.original_default),(Guid-Text $job.boot.recovery_entry))){throw 'Boot default changed externally; automatic cancellation cannot overwrite it'};& "$env:SystemRoot\System32\shutdown.exe" /a 2>$null | Out-Null;Bcd @('/default',$original);Bcd @('/timeout',([string]$job.boot.original_timeout));Bcd @('/delete',$entry);Bcd @('/delete',('{'+(Guid-Text $r.prepared.ramdisk_options)+'}'));$true|ConvertTo-Json -Compress;exit 0}
+ 'complete' {if(Recovery){throw 'Retire recovery boot only after verified Windows startup'};$before=Describe-Boot;if($before.default_entry-ne (Guid-Text $job.boot.original_default)){throw 'Normal boot default changed before recovery retirement'};Bcd @('/delete',$entry);Bcd @('/delete',('{'+(Guid-Text $r.prepared.ramdisk_options)+'}'));$true|ConvertTo-Json -Compress;exit 0}
  default {throw 'Unsupported recovery boot request'}
 }

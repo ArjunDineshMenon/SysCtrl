@@ -205,6 +205,10 @@ impl RecoveryJob {
             || self.storage.range.length == 0
             || !guid(&self.boot.recovery_entry)
             || !guid(&self.boot.original_default)
+            || self
+                .boot
+                .original_default
+                .eq_ignore_ascii_case(&self.boot.recovery_entry)
             || !guid(&self.boot.windows_partition_guid)
         {
             return Err(bad("Unsupported or unconfirmed recovery approval"));

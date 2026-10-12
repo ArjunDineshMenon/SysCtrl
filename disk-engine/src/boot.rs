@@ -11,7 +11,7 @@ pub struct BootInfo {
     pub default_entry: String,
     pub timeout: u32,
 }
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Prepared {
     pub root: String,
@@ -41,6 +41,10 @@ enum Request<'a> {
         job: &'a RecoveryJob,
     },
     Cancel {
+        job: &'a RecoveryJob,
+        prepared: &'a Prepared,
+    },
+    Complete {
         job: &'a RecoveryJob,
         prepared: &'a Prepared,
     },
@@ -98,6 +102,16 @@ pub fn cancel(approval: &VerifiedJob, prepared: &Prepared) -> Result<(), EngineE
     let _: bool = windows_storage::invoke_fixed(
         include_str!("boot.ps1"),
         &Request::Cancel {
+            job: approval.job(),
+            prepared,
+        },
+    )?;
+    Ok(())
+}
+pub fn complete(approval: &VerifiedJob, prepared: &Prepared) -> Result<(), EngineError> {
+    let _: bool = windows_storage::invoke_fixed(
+        include_str!("boot.ps1"),
+        &Request::Complete {
             job: approval.job(),
             prepared,
         },

@@ -9,13 +9,14 @@ if not defined LABDVD goto failed
 diskpart /s "%LABDVD%\SysCtrlLab\scratch-layout.txt"
 if errorlevel 1 goto failed
 md S:\mount
+md S:\dism-scratch
 copy "%LABDVD%\SysCtrlLab\original-winpe.wim" S:\custom.wim
-dism /Mount-Image /ImageFile:S:\custom.wim /Index:1 /MountDir:S:\mount
+dism /Mount-Image /ImageFile:S:\custom.wim /Index:1 /MountDir:S:\mount /ScratchDir:S:\dism-scratch
 if errorlevel 1 goto failed
 for %%P in (WinPE-WMI WinPE-NetFx WinPE-Scripting WinPE-PowerShell WinPE-StorageWMI WinPE-SecureStartup WinPE-WinReCfg) do (
-  dism /Image:S:\mount /Add-Package /PackagePath:"%LABDVD%\SysCtrlLab\packages\%%P.cab"
+  dism /Image:S:\mount /Add-Package /PackagePath:"%LABDVD%\SysCtrlLab\packages\%%P.cab" /ScratchDir:S:\dism-scratch
   if errorlevel 1 goto failed
-  if exist "%LABDVD%\SysCtrlLab\packages\en-us\%%P_en-us.cab" dism /Image:S:\mount /Add-Package /PackagePath:"%LABDVD%\SysCtrlLab\packages\en-us\%%P_en-us.cab"
+  if exist "%LABDVD%\SysCtrlLab\packages\en-us\%%P_en-us.cab" dism /Image:S:\mount /Add-Package /PackagePath:"%LABDVD%\SysCtrlLab\packages\en-us\%%P_en-us.cab" /ScratchDir:S:\dism-scratch
   if errorlevel 1 goto failed
 )
 md S:\mount\Windows\System32\SysCtrl

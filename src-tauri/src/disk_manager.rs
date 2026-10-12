@@ -302,6 +302,9 @@ impl DiskManager {
                     "Another hardware or disk change is in progress. Wait for it to finish.",
                 )
             })?;
+        if crate::disk_recovery::RECOVERY_RESERVED.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(DiskError::new("recovery_pending", "A recovery batch is scheduled. Finish or cancel it before making another disk change."));
+        }
         let pending = {
             let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
             if state.busy {

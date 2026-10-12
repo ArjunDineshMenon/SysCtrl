@@ -7,6 +7,7 @@ pub mod gpt;
 pub mod job;
 pub mod provider;
 pub mod recovery;
+pub mod review;
 pub mod transaction;
 pub mod windows_device;
 pub mod windows_storage;

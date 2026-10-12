@@ -46,9 +46,9 @@ fn moves_match_memmove_including_overlap_and_partial_last_chunk() {
 
 #[test]
 fn resumes_after_every_durable_checkpoint_in_both_directions() {
-    // One initial checkpoint and six callbacks for each of four chunks.
+    // One initial checkpoint and seven callbacks for each of four chunks.
     for (source_offset, target_offset) in [(100, 173), (173, 100)] {
-        for stop in 1..=25 {
+        for stop in 1..=29 {
             let (_dir, paths, bytes) = fixture();
             let spec = MoveSpec {
                 source_offset,
