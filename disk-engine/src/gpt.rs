@@ -77,8 +77,8 @@ pub fn verify_ntfs_geometry(
     sector_size: u32,
 ) -> Result<()> {
     if !matches!(sector_size, 512 | 4096)
-        || offset % u64::from(sector_size) != 0
-        || size % u64::from(sector_size) != 0
+        || !offset.is_multiple_of(u64::from(sector_size))
+        || !size.is_multiple_of(u64::from(sector_size))
         || size < 2 * u64::from(sector_size)
         || offset.checked_add(size).is_none_or(|end| end > image.len())
     {
