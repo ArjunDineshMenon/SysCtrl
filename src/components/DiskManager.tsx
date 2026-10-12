@@ -4,6 +4,7 @@ import { command, demo, errorMessage } from '../bridge';
 import { bytes } from '../format';
 import DiskResizeGuide from './DiskResizeGuide';
 import DiskPartitionDialog from './DiskPartitionDialog';
+import DiskBatchPlanner from './DiskBatchPlanner';
 import type { DiskApplyResult, DiskDevice, DiskInventory, DiskPartition, DiskPlan, DiskRequest } from '../types';
 const MiB = 1024 * 1024;
 const operations = [['resize', 'Resize partition'], ['create', 'Create partition'], ['drive_letter', 'Change drive letter'], ['rename', 'Rename volume'], ['format', 'Format partition'], ['delete', 'Delete partition'], ['optimize', 'Optimize drive'], ['check_filesystem', 'Check filesystem']] as const;
@@ -68,6 +69,7 @@ export default function DiskManager({ onBusyChange }: { onBusyChange: (busy: boo
     finally { setPlan(null); setConfirmation(''); setApplying(false); }
   }
   return <>
+    {inventory && inventory.disks.length > 0 && <DiskBatchPlanner inventory={inventory} />}
     <section className="panel"><div className="panel-heading"><h2><HardDrive size={18} />Disk management</h2><button className="button secondary" disabled={busy} onClick={() => void refresh()}><RefreshCw size={15} />{loading ? 'Reading disks...' : 'Refresh disks'}</button></div><p className="muted">A physical view of your drives. Review one change at a time before applying it.</p><p className="panel-note">Windows · Basic GPT / MBR disks · Protected system partitions</p></section>
     {inventory?.notice && <div className="notice" role="status">{inventory.notice}</div>}
     {error && <div className="notice warning" role="alert">{error}</div>}

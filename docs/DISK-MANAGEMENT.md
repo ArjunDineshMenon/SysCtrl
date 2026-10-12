@@ -1,5 +1,9 @@
 # Windows disk management
 
+## Unreleased custom backend
+
+The development build adds a separate saved batch planner and a standalone disk-image relocation worker. See [implementation and validation](DISK-ENGINE-VALIDATION.md) and [worker commands](../disk-engine/README.md). Physical batch application, recovery scheduling and NTFS relocation remain unavailable. The table below describes the existing online tools, not an offline relocation implementation.
+
 ## Scope of 0.6
 
 The Windows basic-disk implementation uses the Windows Storage provider. It preserves the existing review, exact confirmation, two-minute expiry, stable identities, fresh geometry checks, and global mutation lock. Closing and navigation are blocked during an applied operation. No retry or rollback is automatic.

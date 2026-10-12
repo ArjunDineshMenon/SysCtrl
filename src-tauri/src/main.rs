@@ -2,6 +2,7 @@
 mod alerts;
 mod collector;
 mod cpu_tuning;
+mod disk_batch;
 mod disk_manager;
 mod host;
 mod ipc;
@@ -39,9 +40,10 @@ fn main() {
             ipc::get_process_list, ipc::get_settings, ipc::save_settings, ipc::get_capabilities, ipc::get_alert_history,
             ipc::get_diagnostic_report, ipc::open_support, ipc::set_fan_speed, ipc::export_file,
             ipc::start_storage_scan, ipc::get_storage_scan, ipc::cancel_storage_scan, ipc::end_process,
-            tuning::get_tuning_status, tuning::apply_gpu_tuning,
-            cpu_tuning::get_cpu_tuning_status, cpu_tuning::apply_cpu_tuning,
-            ipc::get_disk_inventory, ipc::inspect_disk_resize, ipc::preview_disk_operation, ipc::apply_disk_operation])
+            tuning::get_tuning_status, tuning::restore_gpu_defaults,
+            cpu_tuning::get_cpu_tuning_status, cpu_tuning::restore_cpu_policy,
+            ipc::get_disk_inventory, ipc::inspect_disk_resize, ipc::preview_disk_operation, ipc::apply_disk_operation,
+            disk_batch::preview_disk_batch, disk_batch::get_disk_recovery_status, disk_batch::schedule_disk_batch])
         .setup(move |app| {
             #[cfg(target_os = "windows")]
             {

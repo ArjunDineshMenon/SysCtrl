@@ -56,9 +56,9 @@ try {
     }
   }
   // These are rejection tests only. Never acknowledge or submit a valid hardware change here.
-  const noAck = await invoke('apply_gpu_tuning', { request: { device_id: tuning.devices[0]?.device_id ?? 'GPU-00000000', acknowledge_risk: false, action: { kind: 'reset_all' } } }).then(() => null, e => e);
+  const noAck = await invoke('restore_gpu_defaults', { request: { device_id: tuning.devices[0]?.device_id ?? 'GPU-00000000', acknowledge_risk: false } }).then(() => null, e => e);
   expect(noAck?.code).toBe(capabilities.administrator ? 'confirmation_required' : 'administrator_required');
-  const malformedTuning = await invoke('apply_gpu_tuning', { request: { device_id: 'GPU-00000000', acknowledge_risk: false, action: { kind: 'arbitrary_command' } } }).then(() => null, e => e);
+  const malformedTuning = await invoke('restore_gpu_defaults', { request: { device_id: 'GPU-00000000', acknowledge_risk: false, action: { kind: 'arbitrary_command' } } }).then(() => null, e => e);
   expect(malformedTuning).not.toBeNull();
   const disks = await invoke('get_disk_inventory');
   expect(disks.supported).toBe(true); expect(disks.elevated).toBe(capabilities.administrator); expect(Array.isArray(disks.disks)).toBe(true);
@@ -89,11 +89,10 @@ try {
   await expect(page.getByRole('heading', { name: 'Disk management', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Refresh disks', exact: true })).toBeEnabled({ timeout: 60000 });
   if (disks.disks.length) await expect(page.getByLabel('Physical drive', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Tuning Pro', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'SysCtrl Pro', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Refresh hardware', exact: true })).toBeEnabled();
-  if (tuning.devices.length) await expect(page.getByRole('heading', { name: tuning.devices[0].name, exact: true }).first()).toBeVisible();
-  else await expect(page.getByText('No compatible tuning device was detected.', { exact: false })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Tuning Pro', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByText('Restore settings from earlier versions', { exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Check restoration options' })).toBeEnabled();
   await page.getByRole('button', { name: 'Support SysCtrl', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'A small contribution goes a long way.', exact: true })).toBeVisible();
   if (product.donation_qr) {

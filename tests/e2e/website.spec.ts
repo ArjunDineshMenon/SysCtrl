@@ -76,7 +76,7 @@ test('the operating system and architecture chooser only offers published artifa
     await expect(page.getByText(/Partition moving and OS-to-SSD migration are not available yet|Moving partitions and left-side resizing are recovery previews only/)).toBeVisible();
   } else {
     await expect(page.getByText(major > 0 || minor >= 4
-      ? 'Windows includes supported NVIDIA power/clocks, compatible AMD voltage tuning, five draft profiles, and reviewed partitions. Linux adds supported NVIDIA controls. Fan writes, NVIDIA voltage curves, cloning, and recovery remain unavailable.'
+      ? 'Windows includes reviewed online partition tools. Offline moving, cloning, and recovery remain unavailable.'
       : 'Overclocking, undervolting, fan writes, and partition changes are not included in these builds. Core monitoring is free.')).toBeVisible();
   }
 });
