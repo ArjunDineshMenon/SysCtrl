@@ -140,14 +140,21 @@ fn table(image: &mut impl BlockDevice, sector_size: u32) -> Result<Table> {
     let sector = u64::from(sector_size);
     let total = image.len() / sector;
     let mbr = image.read_at(0, 512)?;
+    let protective_length = u32le(&mbr, 458);
+    // Windows Initialize-Disk uses the saturated protective length even on
+    // smaller GPT disks. It grants no usable-space authority: reciprocal GPT,
+    // CRCs and physical bounds below remain mandatory. Other entries are not
+    // allowed, so this never accepts a hybrid MBR layout.
     if mbr[510..512] != [0x55, 0xaa]
+        || mbr[446] != 0
         || mbr[450] != 0xee
         || u32le(&mbr, 454) != 1
-        || u32le(&mbr, 458) != (total - 1).min(u64::from(u32::MAX)) as u32
+        || (protective_length != (total - 1).min(u64::from(u32::MAX)) as u32
+            && protective_length != u32::MAX)
         || mbr[462..510].iter().any(|v| *v != 0)
     {
         return Err(bad(
-            "A canonical protective MBR is required; hybrid layouts are unsupported",
+            "A single protective MBR entry is required; hybrid or malformed layouts are unsupported",
         ));
     }
     let primary = image.read_at(sector, sector_size as usize)?;

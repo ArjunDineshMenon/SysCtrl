@@ -29,8 +29,8 @@ try {
     # under TCG. Distinct endpoints and the full SHA256 detect file corruption.
     $bytes=[Text.Encoding]::UTF8.GetBytes("SysCtrl fixture header`n"+('SysCtrl 0123456789abcdef'+"`n")*50000+"SysCtrl fixture tail`n")
     [IO.File]::WriteAllBytes('T:\sentinel.bin',$bytes)
-    [IO.File]::WriteAllText('T:\sentinel.bin:sysctrl-test-stream','SysCtrl NTFS alternate stream')
-    $before=@{hash=(Get-FileHash -LiteralPath 'T:\sentinel.bin' -Algorithm SHA256).Hash;acl=(Get-Acl -LiteralPath 'T:\sentinel.bin').Sddl;stream=[IO.File]::ReadAllText('T:\sentinel.bin:sysctrl-test-stream');partition_guid=([Guid]$p.Guid).ToString('D')}
+    Set-Content -LiteralPath 'T:\sentinel.bin' -Stream sysctrl-test-stream -Value 'SysCtrl NTFS alternate stream' -NoNewline -Encoding UTF8
+    $before=@{hash=(Get-FileHash -LiteralPath 'T:\sentinel.bin' -Algorithm SHA256).Hash;acl=(Get-Acl -LiteralPath 'T:\sentinel.bin').Sddl;stream=(Get-Content -LiteralPath 'T:\sentinel.bin' -Stream sysctrl-test-stream -Raw);partition_guid=([Guid]$p.Guid).ToString('D')}
     [IO.File]::WriteAllText($evidence+'storage-baseline.json',($before|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
     $target=Get-Disk -Number 0;$storage=Get-Disk -Number $storage[0].Number
     Write-Output 'Running actual NTFS shrink, overlapping right/left moves, left relocation, growth and new-partition creation.'
@@ -38,8 +38,9 @@ try {
     if($LASTEXITCODE-ne 0){throw 'Native storage fixture failed; preserve journal and virtual disks'}
     $final=@(Get-Partition -DiskNumber 0|Where-Object{([Guid]$_.Guid).ToString('D')-eq $before.partition_guid})
     if($final.Count-ne 1-or $final[0].Offset-ne 256MB-or $final[0].Size-ne 256MB){throw 'Final data geometry differs from the approved operations'}
-    $v=$final[0]|Get-Volume;$file=([string]$v.Path).TrimEnd('\')+'\sentinel.bin'
-    if((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash-ne $before.hash-or (Get-Acl -LiteralPath $file).Sddl-cne $before.acl-or [IO.File]::ReadAllText($file+':sysctrl-test-stream')-cne $before.stream){throw 'File content, security descriptor or alternate stream changed'}
+    if(-not $final[0].DriveLetter){throw 'Verified data fixture has no current access letter'}
+    $file=([string]$final[0].DriveLetter)+':\sentinel.bin'
+    if((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash-ne $before.hash-or (Get-Acl -LiteralPath $file).Sddl-cne $before.acl-or (Get-Content -LiteralPath $file -Stream sysctrl-test-stream -Raw)-cne $before.stream){throw 'File content, security descriptor or alternate stream changed'}
     $created=@(Get-Partition -DiskNumber 0|Where-Object{([Guid]$_.Guid).ToString('D')-eq '12345678-1234-4567-8123-123456789abc'})
     if($created.Count-ne 1-or ($created[0]|Get-Volume).FileSystemLabel-ne 'SYSCTRL_LAB_CREATED'){throw 'Created NTFS partition label readback failed'}
     [IO.File]::WriteAllText($evidence+'storage-fixture-complete.json',(@{storage_verified=$true;file_hash_verified=$true;acl_verified=$true;stream_verified=$true;windows_boot_verified=$false}|ConvertTo-Json),[Text.UTF8Encoding]::new($false))

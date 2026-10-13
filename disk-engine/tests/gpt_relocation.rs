@@ -75,6 +75,38 @@ fn fixture_sector(sector: usize) -> (tempfile::TempDir, std::path::PathBuf, Vec<
 }
 
 #[test]
+fn windows_saturated_protective_mbr_is_preserved_during_relocation() {
+    let (dir, path, mut before, id) = fixture();
+    before[458..462].copy_from_slice(&u32::MAX.to_le_bytes());
+    fs::write(&path, &before).unwrap();
+    let job = dir.path().join("windows-pmbr");
+    fs::create_dir(&job).unwrap();
+    transaction::prepare(&path, &job, 512, &id, TARGET as u64).unwrap();
+    assert!(transaction::execute(&path, &job).unwrap().gpt_verified);
+    assert_eq!(&fs::read(&path).unwrap()[..512], &before[..512]);
+}
+
+#[test]
+fn saturated_protective_length_does_not_accept_hybrid_or_malformed_mbrs() {
+    for sector in [512, 4096] {
+        let (_dir, path, mut bytes, _) = fixture_sector(sector);
+        bytes[458..462].copy_from_slice(&u32::MAX.to_le_bytes());
+        fs::write(&path, &bytes).unwrap();
+        {
+            let mut image = SafeImage::open(&path).unwrap();
+            assert!(gpt::inspect(&mut image, sector as u32).is_ok());
+        }
+        for (index, value) in [(466, 7), (446, 0x80), (454, 0)] {
+            let mut malformed = bytes.clone();
+            malformed[index] = value;
+            fs::write(&path, &malformed).unwrap();
+            let mut image = SafeImage::open(&path).unwrap();
+            assert!(gpt::inspect(&mut image, sector as u32).is_err());
+        }
+    }
+}
+
+#[test]
 fn four_kib_sectors_preserve_data_and_both_gpt_copies() {
     let (dir, path, before, id) = fixture_sector(4096);
     let job = dir.path().join("4k-job");
