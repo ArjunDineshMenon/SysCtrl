@@ -89,7 +89,7 @@ interface NativeUiMock {
 }
 type MockWindow = Window & typeof globalThis & { __SYSCTRL_UI_TEST__: NativeUiMock };
 
-async function mockNative(page: Page, options: { recoveryVm?: boolean; holdDisk?: boolean; holdTuning?: boolean; amd?: boolean; holdResize?: boolean; blockedExpansion?: boolean; routeFixture?: boolean; diskWarnings?: string[]; administrator?: boolean; hardwareUnvalidated?: boolean; cpuUnavailable?: boolean; cpuReadbackMismatch?: boolean; savedCpu?: boolean; staleBatch?: boolean } = {}) {
+async function mockNative(page: Page, options: { recoveryVm?: boolean; preparationFailure?: boolean; scheduleFailure?: boolean; holdDisk?: boolean; holdTuning?: boolean; amd?: boolean; holdResize?: boolean; blockedExpansion?: boolean; routeFixture?: boolean; diskWarnings?: string[]; administrator?: boolean; hardwareUnvalidated?: boolean; cpuUnavailable?: boolean; cpuReadbackMismatch?: boolean; savedCpu?: boolean; staleBatch?: boolean } = {}) {
   await page.addInitScript(({ inventory, tuningDevice, snapshot, specs, settings, options }) => {
     const state: NativeUiMock = { calls: [], holdDisk: !!options.holdDisk, holdTuning: !!options.holdTuning, diskError: null, tuningError: null };
     const target = window as MockWindow & { isTauri: boolean; __TAURI_INTERNALS__: unknown; __TAURI_EVENT_PLUGIN_INTERNALS__: unknown };
@@ -135,11 +135,19 @@ async function mockNative(page: Page, options: { recoveryVm?: boolean; holdDisk?
           case 'get_disk_recovery_status': return clone(recoveryJob);
           case 'prepare_disk_recovery': {
             if (!args.acknowledgeBackupWarning || args.planId !== 'ui-review') throw new Error('Invalid review approval');
+            if (options.preparationFailure) {
+              recoveryJob = { ...recoveryJob, state: 'preparing', can_schedule: false, job_id: 'ui-job', operation_count: 1, error: 'Scratch reservation failed; cancel this prepared job.' };
+              throw new Error(recoveryJob.error);
+            }
             const reviewed = { ...clone(lastBatch), plan_id: 'ui-reviewed-ready', can_schedule: true, confirmation_text: 'APPLY VMREVIEW', blockers: [], recovery_readiness: { execution_scope: 'qemu_validation', recovery_image_prepared: true, safe_storage_verified: true, blockers: [] } };
             recoveryJob = { ...recoveryJob, state: 'prepared', can_schedule: true, job_id: 'ui-job', operation_count: 1, reviewed_plan: reviewed }; return clone(recoveryJob);
           }
           case 'schedule_disk_batch': {
             if (args.planId !== 'ui-reviewed-ready' || args.confirmation !== 'APPLY VMREVIEW' || !args.acknowledgeBackupWarning || 'draft' in args) throw new Error('Exact immutable review required');
+            if (options.scheduleFailure) {
+              recoveryJob = { ...recoveryJob, state: 'failed', can_schedule: false, reviewed_plan: null, error: 'Persistent recovery boot scheduling failed. Cancel this job before making other disk changes.' };
+              throw new Error(recoveryJob.error);
+            }
             recoveryJob = { ...recoveryJob, state: 'scheduled', can_schedule: false, reviewed_plan: null }; return clone(recoveryJob);
           }
           case 'cancel_disk_recovery': recoveryJob = { ...recoveryJob, state: 'cancelled', can_schedule: false, reviewed_plan: null }; return clone(recoveryJob);
@@ -493,8 +501,8 @@ test('closing a popup discards a delayed resize assessment', async ({ page }) =>
   await expect(dialog).toHaveCount(0); expect(await writeCalls(page, 'preview_disk_operation')).toHaveLength(0);
 });
 
-async function prepareRecoveryUi(page: Page) {
-  await mockNative(page, { recoveryVm: true }); await diskTools(page);
+async function prepareRecoveryUi(page: Page, options: { preparationFailure?: boolean; scheduleFailure?: boolean } = {}) {
+  await mockNative(page, { recoveryVm: true, ...options }); await diskTools(page);
   const panel = page.getByRole('region', { name: 'Pending partition changes' });
   await panel.getByRole('group', { name: 'Proposed disk layout' }).getByRole('button').first().click();
   await page.getByLabel('Popup partition size (MiB)', { exact: true }).fill('400');
@@ -506,7 +514,7 @@ async function prepareRecoveryUi(page: Page) {
   await page.getByLabel('Native recovery worker path').fill('S:\\worker.exe');
   await page.getByRole('checkbox', { name: /I understand that interruption/ }).check();
   await page.getByRole('button', { name: 'Prepare recovery environment' }).click();
-  await expect(page.getByRole('heading', { name: 'Recovery job: prepared' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: options.preparationFailure ? 'Recovery job: preparing' : 'Recovery job: prepared' })).toBeVisible();
   return panel;
 }
 test('recovery scheduling uses the prepared immutable review and exact confirmation', async ({ page }) => {
@@ -537,4 +545,28 @@ test('an expired prepared review cannot schedule a recovery restart', async ({ p
   await expect(page.getByText('This review expired.', { exact: false })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Apply and restart' })).toBeDisabled();
   expect(await writeCalls(page, 'schedule_disk_batch')).toHaveLength(0);
+});
+
+test('failed recovery scheduling reloads durable status and keeps the draft locked until cancellation', async ({ page }) => {
+  const panel = await prepareRecoveryUi(page, { scheduleFailure: true });
+  await page.getByRole('checkbox', { name: /I understand that interruption/ }).check();
+  await page.getByLabel('Type APPLY VMREVIEW to confirm this exact batch').fill('APPLY VMREVIEW');
+  await page.getByRole('button', { name: 'Apply and restart' }).click();
+  await expect(page.getByRole('heading', { name: 'Recovery job: failed' })).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('Cancel this job');
+  await expect(page.getByRole('button', { name: 'Apply and restart' })).toBeDisabled();
+  await expect(panel.getByRole('button', { name: 'Undo last change' })).toBeDisabled();
+  expect(await writeCalls(page, 'schedule_disk_batch')).toHaveLength(1);
+  await page.getByRole('button', { name: 'Cancel recovery job before execution' }).click();
+  await expect(panel.getByRole('button', { name: 'Undo last change' })).toBeEnabled();
+});
+
+test('failed scratch preparation exposes the reserved job for cancellation without an app restart', async ({ page }) => {
+  const panel = await prepareRecoveryUi(page, { preparationFailure: true });
+  await expect(page.getByRole('alert')).toContainText('Scratch reservation failed');
+  await expect(panel.getByRole('button', { name: 'Undo last change' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Apply and restart' })).toBeDisabled();
+  expect(await writeCalls(page, 'schedule_disk_batch')).toHaveLength(0);
+  await page.getByRole('button', { name: 'Cancel recovery job before execution' }).click();
+  await expect(panel.getByRole('button', { name: 'Undo last change' })).toBeEnabled();
 });

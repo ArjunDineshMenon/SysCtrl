@@ -504,6 +504,7 @@ mod native {
     }
     pub fn run_from_prepared_image(retry: bool) -> Result<Status, EngineError> {
         let _lease = crate::system_lease::SystemLease::try_acquire()?;
+        crate::windows_device::require_recovery_storage_policy()?;
         let trust_path = windows_storage::system_directory()?.join("SysCtrl/trust.json");
         let trust: crate::job::Trust = serde_json::from_slice(&fs::read(&trust_path)?)
             .map_err(|_| bad("Prepared image trust record is invalid"))?;

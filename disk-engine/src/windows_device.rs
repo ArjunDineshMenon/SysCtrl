@@ -192,6 +192,56 @@ mod native {
         }
         Ok(())
     }
+    /// Startup must establish these policies before any affected filesystem
+    /// can mount. Merely finding MiniNT or an offline disk is insufficient.
+    pub fn require_recovery_storage_policy() -> Result<(), EngineError> {
+        require_qemu_recovery_context()?;
+        #[link(name = "advapi32")]
+        extern "system" {
+            fn RegGetValueW(
+                key: *mut std::ffi::c_void,
+                subkey: *const u16,
+                value: *const u16,
+                flags: u32,
+                kind: *mut u32,
+                data: *mut std::ffi::c_void,
+                size: *mut u32,
+            ) -> i32;
+        }
+        let key = (0x80000002u32 as i32 as isize) as *mut std::ffi::c_void;
+        for (path, name, expected) in [
+            (
+                "SYSTEM\\CurrentControlSet\\Services\\partmgr\\Parameters",
+                "SanPolicy",
+                4u32,
+            ),
+            (
+                "SYSTEM\\CurrentControlSet\\Services\\mountmgr",
+                "NoAutoMount",
+                1u32,
+            ),
+        ] {
+            let path = format!("{path}\0").encode_utf16().collect::<Vec<_>>();
+            let value_name = format!("{name}\0").encode_utf16().collect::<Vec<_>>();
+            let mut value = 0u32;
+            let mut size = 4;
+            let result = unsafe {
+                RegGetValueW(
+                    key,
+                    path.as_ptr(),
+                    value_name.as_ptr(),
+                    0x10,
+                    std::ptr::null_mut(),
+                    (&mut value as *mut u32).cast(),
+                    &mut size,
+                )
+            };
+            if result != 0 || size != 4 || value != expected {
+                return Err(bad("The prepared recovery image has not established OfflineAll and disabled automatic mounting. No job may execute."));
+            }
+        }
+        Ok(())
+    }
     pub fn require_blank_lab_disk() -> Result<(), EngineError> {
         require_blank_virtual_disk(4 * 1024 * 1024 * 1024, "SYSCTRL_LAB_SCRATCH")
     }
@@ -448,5 +498,5 @@ mod native {
 #[cfg(windows)]
 pub use native::{
     require_blank_lab_disk, require_blank_windows_lab_disk, require_qemu_recovery_context,
-    volume_is_clean, ReadOnlyDisk, WindowsDisk,
+    require_recovery_storage_policy, volume_is_clean, ReadOnlyDisk, WindowsDisk,
 };

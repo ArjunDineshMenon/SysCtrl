@@ -52,7 +52,12 @@ export default function DiskRecoveryWorkflow({ inventory, plan, onPrepared, onLo
       const result = await command<DiskRecoveryJob>('prepare_disk_recovery', { planId: plan.plan_id, storageDiskId: selected.disk, storagePartitionId: selected.partition, baseDirectory, workerPath, acknowledgeBackupWarning: backupAcknowledged });
       setJob(result);
       if (result.reviewed_plan) onPrepared(result.reviewed_plan);
-    } catch (e) { setError(errorMessage(e)); }
+    } catch (e) {
+      setError(errorMessage(e));
+      // Preparation can fail after it has durably reserved a job. Surface that
+      // state so the user can cancel it without restarting the application.
+      try { setJob(await command<DiskRecoveryJob>('get_disk_recovery_status')); } catch { /* Preserve the preparation failure. */ }
+    }
     finally { setBusy(false); }
   }
   async function apply() {

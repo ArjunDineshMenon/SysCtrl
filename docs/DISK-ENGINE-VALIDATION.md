@@ -12,7 +12,7 @@ This is a development record, not release approval. Work stays on `sysctrl/custo
 | Recovery preparation and boot | Signed job, WIM-bound trust, administrator-protected files, persistent boot default, cancellation and completion interfaces | Approval/journal tests passed; Windows compilation passed | Serviced WinPE image boots; BCD fixture probe and installed-Windows boot flow under investigation | Not performed |
 | Interrupted jobs | Durable operation intent, verified checkpoints, explicit failed-job retry, no assumed whole-batch rollback | Fault injection passed; missing/unconfirmed journal refuses execution | Worker/VM power interruption matrix pending | Not performed |
 | Final Windows completion | GPT/NTFS readback, running loader identity and created-volume drive-letter assignment | Compilation passed; finalization uses final projected geometry | Actual Windows restart and WinRE verification pending | Not performed |
-| Cross-process serialization | Named Windows kernel mutex across SysCtrl app/worker | Competing-thread refusal and release test passed | Independent-process failure coverage pending | No claim to exclude other administrator tools |
+| Cross-process serialization | Named Windows kernel mutex across SysCtrl app/worker | Competing-thread/process refusal and release tests passed | Abandoned-process and reboot failure coverage pending | No claim to exclude other administrator tools |
 | Scratch/recovery storage | Preallocated, move-bound scratch on a different untouched disk | Reservation, mismatch and resume tests passed | Separate virtual disk or optional USB only | Same-target-disk raw checkpoint storage unfinished |
 | Public release | Publication gate remains blocked | Existing release/configuration checks recorded separately | Installer/reboot acceptance gates pending | Dedicated driver, Secure Boot and interruption tests required |
 
@@ -20,11 +20,13 @@ This is a development record, not release approval. Work stays on `sysctrl/custo
 
 - Disk-engine suite: 30 tests passed. These use disposable image files, synthetic NTFS records and fake OS responses; they do not prove real NTFS relocation or Windows bootability.
 - Native app: 67 tests passed; one elevated disposable-VHD test intentionally ignored. No physical layout writes were run.
-- UI production build and native Clippy passed. Targeted recovery browser tests are recorded after each relevant UI change; browser native commands are mocked.
+- UI production build and native Clippy passed. Six targeted recovery browser cases passed, including preparation/scheduling failures; browser native commands are mocked.
 - A static native worker runs in a locally serviced x64 WinPE QEMU guest with WMI, NetFx, Scripting, PowerShell, StorageWMI, SecureStartup and WinReCfg packages. The latest probes exercise storage identity, OfflineAll policy, NTFS limits and the dirty-volume ioctl. Boot inspection has not yet been validated against an installed Windows system store.
 - Microsoft evaluation ISO SHA256 was checked against Microsoft's published value. Installation is pending explicit acceptance of the evaluation licence terms. Selecting the image does not itself accept those terms.
 
 The standalone DVD probe has no installed Windows disk. Its system-BCD-open failure is retained as evidence, not treated as successful boot validation. An isolated BCD file with a known loader/default/timeout now tests the same reader. The reader uses keyed WMI objects with enabled privileges instead of invoking returned embedded objects. A conservative emulated CPU is used after one earlier guest PowerShell startup access violation; this does not establish the cause of that failure.
+
+The closed `recovery-probe-run-v6` overlay contains successful native readbacks: offline/readonly 4 GiB disk identity, healthy unencrypted NTFS, dirty flag clear, supported-size minimum 1,711,947,776 bytes, and the expected fixture loader with timeout 7. These results were extracted only after the VM stopped and exclusive access to its qcow2 file succeeded. This validates real WinPE discovery and BCD-file reading, not installed-Windows boot restoration or NTFS writes.
 
 A prepared job is never permission to execute. Both the worker and reusable executor reject missing, preparing or merely prepared journals before writes. A real confirmed scheduling checkpoint is required. Finalized new-volume letters are applied in the installed Windows environment because WinPE drive letters do not establish the installed system's drive-letter mapping.
 

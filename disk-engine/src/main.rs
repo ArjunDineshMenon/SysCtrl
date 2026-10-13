@@ -34,6 +34,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         Some("probe-blank-lab-disk") if args.len()==1=> {sysctrl_disk_engine::windows_device::require_blank_lab_disk()?;println!("{{\"qemu\":true,\"blank_lab_disk\":true}}");}
         #[cfg(windows)]
         Some("probe-recovery") if args.len()==2 => {
+            sysctrl_disk_engine::windows_device::require_recovery_storage_policy()?;
             let snapshot=sysctrl_disk_engine::windows_storage::inspect(&args[1],None)?;
             if !snapshot.recovery||!snapshot.qemu||!snapshot.offline{return Err("The probe requires QEMU WinPE with OfflineAll storage policy".into());}
             println!("{}",serde_json::to_string_pretty(&snapshot)?);

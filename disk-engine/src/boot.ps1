@@ -127,19 +127,31 @@ switch([string]$r.mode) {
     } finally {if($mounted){& "$env:SystemRoot\System32\dism.exe" /Unmount-Image (('/MountDir:')+$mount) /Discard | Out-Null}}
     Bcd @('/export',($root+'\original-bcd.backup'))
     $options='{'+([Guid]::NewGuid().ToString('D'))+'}'
-    Bcd @('/create',$options,'/d','SysCtrl recovery storage','/device')
+    $optionsCreated=$false;$entryCreated=$false
+    try {
+    Bcd @('/create',$options,'/d','SysCtrl recovery storage','/device');$optionsCreated=$true
     Bcd @('/set',$options,'ramdisksdidevice',('partition='+$root.Substring(0,2)))
     Bcd @('/set',$options,'ramdisksdipath',($root.Substring(2)+'\boot.sdi'))
-    Bcd @('/create',$entry,'/d','SysCtrl disk recovery','/application','osloader')
+    Bcd @('/create',$entry,'/d','SysCtrl disk recovery','/application','osloader');$entryCreated=$true
     $device='ramdisk=['+$root.Substring(0,2)+']'+$root.Substring(2)+'\boot.wim,'+$options
     foreach($element in @('device','osdevice')){Bcd @('/set',$entry,$element,$device)}
     Bcd @('/set',$entry,'path','\Windows\System32\winload.efi');Bcd @('/set',$entry,'systemroot','\Windows');Bcd @('/set',$entry,'winpe','yes');Bcd @('/set',$entry,'detecthal','yes');Bcd @('/displayorder',$entry,'/addlast')
+    } catch {
+        $failure=$_.Exception.Message;$cleanup=@()
+        # Only delete objects whose creation succeeded in this invocation. A
+        # colliding existing entry must never be treated as our disposable one.
+        if($entryCreated){try{Delete-OwnedEntry $entry}catch{$cleanup+=$_.Exception.Message}}
+        if($optionsCreated){try{Delete-OwnedEntry $options}catch{$cleanup+=$_.Exception.Message}}
+        [IO.File]::WriteAllText($root+'\preparation-failure.json',(@{error=$failure;cleanup_errors=$cleanup;recovery_entry=$entry;ramdisk_options=$options}|ConvertTo-Json -Depth 4),[Text.UTF8Encoding]::new($false))
+        if($cleanup.Count){throw ('Recovery preparation failed: '+$failure+'; owned-entry cleanup also failed. Preserve preparation-failure.json for recovery.')}
+        throw ('Recovery preparation failed before scheduling: '+$failure)
+    }
     @{root=$root;boot_wim_sha256=(Get-FileHash -LiteralPath ($root+'\boot.wim') -Algorithm SHA256).Hash.ToLowerInvariant();worker_sha256=(Get-FileHash -LiteralPath $worker -Algorithm SHA256).Hash.ToLowerInvariant();recovery_entry=(Guid-Text $job.boot.recovery_entry);ramdisk_options=(Guid-Text $options)}|ConvertTo-Json -Compress;exit 0
  }
  'schedule' {
     if(Recovery){throw 'Scheduling requires the running Windows VM'}
     if([string]$r.prepared.root-cne $root -or (Get-FileHash -LiteralPath ($root+'\boot.wim') -Algorithm SHA256).Hash.ToLowerInvariant()-cne [string]$r.prepared.boot_wim_sha256){throw 'Prepared recovery image changed'}
-    $before=Describe-Boot;if($before.default_entry-ne (Guid-Text $job.boot.original_default)){throw 'Boot default changed before scheduling'}
+    $before=Describe-Boot;if($before.default_entry-ne (Guid-Text $job.boot.original_default)-or $before.current_entry-ne (Guid-Text $job.boot.original_default)){throw 'Running Windows or boot default changed before scheduling'}
     Bcd @('/default',$entry);Bcd @('/timeout','0');$after=Describe-Boot;if($after.default_entry-ne (Guid-Text $job.boot.recovery_entry)){throw 'Persistent recovery boot readback failed'}
     $true|ConvertTo-Json -Compress;exit 0
  }

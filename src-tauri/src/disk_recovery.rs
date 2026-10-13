@@ -659,6 +659,9 @@ mod native {
         if !qemu || !boot_info.qemu || boot_info.recovery {
             return Err(error("Scheduling is restricted to the disposable QEMU Windows VM; physical validation is pending"));
         }
+        if boot_info.current_entry.as_deref() != Some(&boot_info.default_entry) {
+            return Err(error("The default boot entry differs from the running Windows installation; this layout is not supported yet"));
+        }
         if payload.identity.as_ref() != Some(&identity) || payload.baseline != baseline {
             return Err(error(
                 "GPT identity, attributes or geometry changed after review",
