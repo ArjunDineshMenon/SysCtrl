@@ -351,9 +351,18 @@ mod native {
         ) -> Result<OperationResult, EngineError> {
             let index = status.operation_index;
             let directory = self.step_directory(index)?;
+            let action = match operation {
+                Operation::Resize {
+                    before_size, size, ..
+                } if size < before_size => "Shrink a partition",
+                Operation::Resize { .. } => "Expand a partition",
+                Operation::Move { .. } => "Move a partition",
+                Operation::Create { .. } => "Create an NTFS partition",
+            };
             println!(
-                "{}",
-                serde_json::json!({"state":"running","operation":index,"total":approval.job().operations.len()})
+                "Step {} of {}: {action}",
+                index + 1,
+                approval.job().operations.len()
             );
             let message = match operation {
                 Operation::Resize {
@@ -415,10 +424,26 @@ mod native {
                         &directory,
                         &plan,
                         |checkpoint| {
-                            println!(
-                                "{}",
-                                serde_json::json!({"operation":index,"checkpoint":format!("{checkpoint:?}")})
-                            );
+                            match checkpoint {
+                                transaction::CommitCheckpoint::CopyProgress {
+                                    completed,
+                                    total,
+                                } => {
+                                    let percent =
+                                        u128::from(completed) * 100 / u128::from(total.max(1));
+                                    print!(
+                                        "\rMoving data: {percent}% verified ({} of {} MiB)   ",
+                                        completed / 1_048_576,
+                                        total.div_ceil(1_048_576)
+                                    );
+                                    use std::io::Write;
+                                    std::io::stdout().flush()?;
+                                }
+                                transaction::CommitCheckpoint::DataVerified => {
+                                    println!("\nCopied data verified. Checking partition records…")
+                                }
+                                _ => {}
+                            }
                             Ok(())
                         },
                     )?;
@@ -519,6 +544,7 @@ mod native {
                     result.message
                 }
             };
+            println!("Step {}: {message}", index + 1);
             Ok(OperationResult {
                 index,
                 verified: true,
