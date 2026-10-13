@@ -125,7 +125,7 @@ pub(crate) fn invoke_fixed<T: serde::de::DeserializeOwned>(
     };
     let system = system_directory()?;
     let executable = system.join("WindowsPowerShell/v1.0/powershell.exe");
-    let loader="[Console]::InputEncoding=[Text.UTF8Encoding]::new($false); $line=[Console]::ReadLine(); & ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($line))))";
+    let loader="[Console]::InputEncoding=[Text.UTF8Encoding]::new($false); [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); $line=[Console]::ReadLine(); & ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($line))))";
     let mut command = Command::new(executable);
     command
         .args(["-NoProfile", "-NonInteractive", "-Command", loader])
@@ -170,6 +170,18 @@ pub(crate) fn invoke_fixed<T: serde::de::DeserializeOwned>(
         command.creation_flags(0x08000000);
     }
     let mut child = command.spawn()?;
+    #[cfg(windows)]
+    let _lifetime = match crate::windows_helper::HelperLifetime::attach(&mut child) {
+        Ok(lifetime) => lifetime,
+        Err(error) => {
+            // No script/request was sent; no storage operation could begin.
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(EngineError::RecoveryRequired(format!(
+                "Cannot contain the Windows helper lifetime: {error}"
+            )));
+        }
+    };
     let mut input = child
         .stdin
         .take()
@@ -180,9 +192,12 @@ pub(crate) fn invoke_fixed<T: serde::de::DeserializeOwned>(
     drop(input);
     let output = child.wait_with_output()?;
     if !output.status.success() {
-        return Err(EngineError::RecoveryRequired(
-            String::from_utf8_lossy(&output.stderr).trim().to_string(),
-        ));
+        let detail = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(EngineError::RecoveryRequired(if detail.is_empty() {
+            format!("The Windows helper exited with {} without an error report. Preserve the recovery journal and retry only after checking the observed disk state.", output.status)
+        } else {
+            detail
+        }));
     }
     if output.stdout.len() > 4 * 1024 * 1024 {
         return Err(EngineError::Invalid("Storage response too large".into()));
@@ -217,4 +232,23 @@ pub fn inspect(disk_guid: &str, assess_partition: Option<&str>) -> Result<Snapsh
         disk_guid: disk_guid.into(),
         assess_partition: assess_partition.map(str::to_owned),
     })
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    #[test]
+    fn fixed_helper_preserves_unicode_json_without_touching_storage() {
+        let text = "Été_日本_हिन्दी";
+        let script = "$r=([Console]::ReadLine()|ConvertFrom-Json); @{text=[string]$r.text}|ConvertTo-Json -Compress";
+        let result: serde_json::Value =
+            super::invoke_fixed(script, &serde_json::json!({"text":text})).unwrap();
+        assert_eq!(result["text"], text);
+    }
+    #[test]
+    fn silent_helper_failure_has_an_actionable_reason() {
+        let error = super::invoke_fixed::<serde_json::Value>("exit 23", &serde_json::json!({}))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("23") && error.contains("recovery journal"));
+    }
 }

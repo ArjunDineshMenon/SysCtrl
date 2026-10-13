@@ -12,6 +12,7 @@ pub mod review;
 pub mod system_lease;
 pub mod transaction;
 pub mod windows_device;
+mod windows_helper;
 pub mod windows_storage;
 pub mod windows_worker;
 
