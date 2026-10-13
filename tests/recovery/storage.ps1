@@ -8,10 +8,6 @@ $data=@(Get-Disk|Where-Object{([string]$_.SerialNumber).Trim()-eq 'SYSCTRL_LAB_D
 $storage=@(Get-Disk|Where-Object{([string]$_.SerialNumber).Trim()-eq 'SYSCTRL_LAB_SCRATCH'})
 if($data.Count-ne 1-or $data[0].Number-ne 0-or $data[0].Size-ne 8GB-or $data[0].PartitionStyle-ne 'RAW'-or $storage.Count-ne 1-or $storage[0].Size-ne 4GB){throw 'Owned virtual-disk identity check failed'}
 foreach($d in @($data[0],$storage[0])){if($d.IsReadOnly){Set-Disk -InputObject $d -IsReadOnly $false};if($d.IsOffline){Set-Disk -InputObject $d -IsOffline $false}}
-$data[0]|Initialize-Disk -PartitionStyle GPT|Out-Null
-$p=New-Partition -DiskNumber 0 -Offset 512MB -Size 512MB
-$p|Format-Volume -FileSystem NTFS -NewFileSystemLabel SYSCTRL_LAB_DATA -Confirm:$false|Out-Null
-$p|Add-PartitionAccessPath -AccessPath 'T:\'|Out-Null
 $journal=@(Get-Partition -DiskNumber $storage[0].Number|Where-Object{([Guid]$_.GptType).ToString('D')-eq 'ebd0a0a2-b9e5-4433-87c0-68b6b72699c7'})
 if($journal.Count-ne 1){throw 'Untouched journal partition absent'}
 if(-not $journal[0].DriveLetter){$journal[0]|Add-PartitionAccessPath -AccessPath 'S:\'|Out-Null}
@@ -21,8 +17,17 @@ if($jv.FileSystem-ne 'NTFS'-or $jv.FileSystemLabel-ne 'SYSCTRLVMTOOLS'){throw 'U
 $evidence=([string]$journal.DriveLetter)+':\'
 Start-Transcript -Path ($evidence+'storage-transcript.txt')|Out-Null
 try {
-    $bytes=New-Object byte[] 1048576
-    for($i=0;$i-lt $bytes.Length;$i++){$bytes[$i]=[byte](($i*31+17)%251)}
+    Write-Output 'Initializing only the blank labelled 8 GiB data fixture.'
+    $data[0]|Initialize-Disk -PartitionStyle GPT|Out-Null
+    $p=New-Partition -DiskNumber 0 -Offset 512MB -Size 512MB
+    # With NoAutoMount, create an explicit access path before formatting, as
+    # the native recovery creator does after its verified GPT/cache refresh.
+    $p|Add-PartitionAccessPath -AccessPath 'T:\'|Out-Null
+    $p=Get-Partition -DiskNumber 0 -PartitionNumber $p.PartitionNumber
+    Format-Volume -Partition $p -FileSystem NTFS -NewFileSystemLabel SYSCTRL_LAB_DATA -Confirm:$false|Out-Null
+    # Generate the fixture in .NET rather than a million interpreted iterations
+    # under TCG. Distinct endpoints and the full SHA256 detect file corruption.
+    $bytes=[Text.Encoding]::UTF8.GetBytes("SysCtrl fixture header`n"+('SysCtrl 0123456789abcdef'+"`n")*50000+"SysCtrl fixture tail`n")
     [IO.File]::WriteAllBytes('T:\sentinel.bin',$bytes)
     [IO.File]::WriteAllText('T:\sentinel.bin:sysctrl-test-stream','SysCtrl NTFS alternate stream')
     $before=@{hash=(Get-FileHash -LiteralPath 'T:\sentinel.bin' -Algorithm SHA256).Hash;acl=(Get-Acl -LiteralPath 'T:\sentinel.bin').Sddl;stream=[IO.File]::ReadAllText('T:\sentinel.bin:sysctrl-test-stream');partition_guid=([Guid]$p.Guid).ToString('D')}
@@ -38,4 +43,7 @@ try {
     $created=@(Get-Partition -DiskNumber 0|Where-Object{([Guid]$_.Guid).ToString('D')-eq '12345678-1234-4567-8123-123456789abc'})
     if($created.Count-ne 1-or ($created[0]|Get-Volume).FileSystemLabel-ne 'SYSCTRL_LAB_CREATED'){throw 'Created NTFS partition label readback failed'}
     [IO.File]::WriteAllText($evidence+'storage-fixture-complete.json',(@{storage_verified=$true;file_hash_verified=$true;acl_verified=$true;stream_verified=$true;windows_boot_verified=$false}|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
+} catch {
+    [IO.File]::WriteAllText($evidence+'storage-fixture-error.txt',($_|Format-List * -Force|Out-String -Width 240),[Text.UTF8Encoding]::new($false))
+    throw
 } finally {Stop-Transcript|Out-Null}

@@ -69,29 +69,59 @@ function Storage-Root($job) {
     return $root
 }
 function Windows-Root($job) {
-    $parts=@(Storage\Get-Partition|Where-Object{(Guid-Text $_.Guid)-eq (Guid-Text $job.boot.windows_partition_guid)})
+    $parts=@(Storage\Get-Partition|Where-Object{$_.Guid -and (Guid-Text $_.Guid)-eq (Guid-Text $job.boot.windows_partition_guid)})
     if($parts.Count-ne 1){throw 'Windows partition missing or ambiguous'};$p=$parts[0]
     if(-not $p.DriveLetter){$used=@(Storage\Get-Partition|ForEach-Object{[string]$_.DriveLetter});$letter=@('W','V','U','T')|Where-Object{$_-notin $used}|Select-Object -First 1;if(-not $letter){throw 'No temporary Windows letter is free'};$p|Storage\Add-PartitionAccessPath -AccessPath ($letter+':\') | Out-Null;$p=Storage\Get-Partition -DiskNumber $p.DiskNumber -PartitionNumber $p.PartitionNumber}
     return ([string]$p.DriveLetter)+':\Windows'
 }
-function Verify-Windows($job) {
+function Find-BootFiles($job) {
     $windows=Windows-Root $job
     if(-not [IO.File]::Exists($windows+'\System32\winload.efi') -or -not [IO.File]::Exists($windows+'\System32\Config\SYSTEM')){throw 'Windows boot files are missing'}
+    $windowsVolume=Storage\Get-Partition -DriveLetter ([char]$windows[0])|Storage\Get-Volume
+    $registered=@(Storage\Get-Partition|Where-Object{$_.GptType -and (Guid-Text $_.GptType)-eq 'de94bba4-06d1-4d40-a16a-bfd50179d6ac'})
+    $locations=@()
+    foreach($p in $registered){$v=$p|Storage\Get-Volume -ErrorAction SilentlyContinue;if($v -and [IO.File]::Exists(([string]$v.Path).TrimEnd('\')+'\Recovery\WindowsRE\Winre.wim')){$locations+=@{folder=([string]$v.Path).TrimEnd('\')+'\Recovery\WindowsRE';volume=[string]$v.Path}}}
+    if($locations.Count-ne 1){throw 'WinRE image location is missing or ambiguous; normal boot remains blocked'}
+    return @{windows=$windows;windows_volume_path=[string]$windowsVolume.Path;recovery_folder=$locations[0].folder;recovery_volume_path=$locations[0].volume}
+}
+function Verify-BcdVolumes($job,$expected,$winreId){
+    $scope=Bcd-Scope;$loader=Bcd-Object $scope '' ('{'+(Guid-Text $job.boot.original_default)+'}')
+    foreach($type in @([uint32]0x11000001,[uint32]0x21000001)){
+        $device=(Bcd-Element $loader $type).Device
+        if([uint32]$device.DeviceType-ne 2){throw 'SysCtrl has no verifier for this Windows loader device type; normal boot remains blocked'}
+        if([string]$device.Path-cne [string]$expected.windows_nt_device){throw 'Windows loader device does not match the observed Windows volume; normal boot remains blocked'}
+    }
+    $enabled=Bcd-Element $loader 0x16000009;$sequence=Bcd-Element $loader 0x14000008
+    $ids=@($sequence.Ids|ForEach-Object{Guid-Text $_})
+    if(-not $enabled.Boolean-or (Guid-Text $winreId)-notin $ids){throw 'WinRE is not enabled in the approved Windows loader recovery sequence'}
+    $recovery=Bcd-Object $scope '' ('{'+(Guid-Text $winreId)+'}')
+    foreach($type in @([uint32]0x11000001,[uint32]0x21000001)){
+        $device=(Bcd-Element $recovery $type).Device
+        if([uint32]$device.DeviceType-ne 4-or [uint32]$device.Parent.DeviceType-ne 2){throw 'SysCtrl has no verifier for this WinRE ramdisk device type; normal boot remains blocked'}
+        if([string]$device.Parent.Path-cne [string]$expected.recovery_nt_device-or [string]$device.Path-ine '\Recovery\WindowsRE\Winre.wim'){throw 'WinRE ramdisk does not reference the observed recovery volume and image'}
+    }
+}
+function Verify-Windows($job,$expected,[bool]$repair) {
+    $files=Find-BootFiles $job;$windows=$files.windows
+    if($repair){
     # Partition GUIDs survive movement. Rebind the existing Windows loader to
     # its observed volume instead of recreating every boot-manager setting.
     Bcd @('/set',('{'+(Guid-Text $job.boot.original_default)+'}'),'device',('partition='+$windows.Substring(0,2)))
     Bcd @('/set',('{'+(Guid-Text $job.boot.original_default)+'}'),'osdevice',('partition='+$windows.Substring(0,2)))
-    $registered=@(Storage\Get-Partition|Where-Object{(Guid-Text $_.GptType)-eq 'de94bba4-06d1-4d40-a16a-bfd50179d6ac'})
-    $locations=@()
-    foreach($p in $registered){$v=$p|Storage\Get-Volume -ErrorAction SilentlyContinue;if($v -and [IO.File]::Exists(([string]$v.Path).TrimEnd('\')+'\Recovery\WindowsRE\Winre.wim')){$locations+=([string]$v.Path).TrimEnd('\')+'\Recovery\WindowsRE'}}
-    if($locations.Count-ne 1){throw 'WinRE image location is missing or ambiguous; normal boot remains blocked'}
     $reagent=$windows+'\System32\reagentc.exe'
-    Checked-Process $reagent @('/setreimage','/path',$locations[0],'/target',$windows)
+    Checked-Process $reagent @('/setreimage','/path',$files.recovery_folder,'/target',$windows)
+    # Microsoft documents /osguid for enabling the offline installation from
+    # WinPE after BCDBoot. Verify provider bindings, not just command exit codes.
+    Checked-Process $reagent @('/enable','/osguid',('{'+(Guid-Text $job.boot.original_default)+'}'))
     Checked-Process $reagent @('/info','/target',$windows)
+    }
     $configuration=$windows+'\System32\Recovery\ReAgent.xml'
     if(-not [IO.File]::Exists($configuration)){throw 'WinRE registration readback is absent'}
     [xml]$registration=[IO.File]::ReadAllText($configuration)
     if(-not $registration.WindowsRE.WinreLocation.path -or [string]$registration.WindowsRE.WinreLocation.path -notmatch 'Recovery\\WindowsRE'){throw 'WinRE registration does not reference its recovery folder'}
+    $winreId=Guid-Text $registration.WindowsRE.WinreBCD.id
+    if($winreId-eq '00000000-0000-0000-0000-000000000000'){throw 'WinRE registration has no verified BCD identifier'}
+    Verify-BcdVolumes $job $expected $winreId
 }
 if($r.mode-eq 'describe'){Describe-Boot|ConvertTo-Json -Compress;exit 0}
 if($r.mode-eq 'describe_fixture'){
@@ -105,6 +135,7 @@ $job=$r.job;$entry='{'+(Guid-Text $job.boot.recovery_entry)+'}';$original='{'+(G
 $root=Storage-Root $job
 switch([string]$r.mode) {
  'locate_storage' {$root|ConvertTo-Json -Compress;exit 0}
+ 'locate_boot' {$files=Find-BootFiles $job;@{windows_volume_path=$files.windows_volume_path;recovery_volume_path=$files.recovery_volume_path}|ConvertTo-Json -Compress;exit 0}
  'prepare' {
     if(Recovery){throw 'Prepare the recovery image from the running disposable Windows VM'}
     $before=Describe-Boot;if($before.default_entry-ne (Guid-Text $job.boot.original_default)-or $before.timeout-ne [uint32]$job.boot.original_timeout){throw 'Boot preferences changed since review'}
@@ -155,8 +186,9 @@ switch([string]$r.mode) {
     Bcd @('/default',$entry);Bcd @('/timeout','0');$after=Describe-Boot;if($after.default_entry-ne (Guid-Text $job.boot.recovery_entry)){throw 'Persistent recovery boot readback failed'}
     $true|ConvertTo-Json -Compress;exit 0
  }
- 'verify' {if(-not(Recovery)){throw 'Offline boot verification requires recovery'};Verify-Windows $job;$true|ConvertTo-Json -Compress;exit 0}
- 'restore' {if(-not(Recovery)){throw 'Automatic boot restoration requires recovery'};Verify-Windows $job;Bcd @('/default',$original);Bcd @('/timeout',([string]$job.boot.original_timeout));$after=Describe-Boot;if($after.default_entry-ne (Guid-Text $job.boot.original_default)){throw 'Normal boot readback failed'};$true|ConvertTo-Json -Compress;exit 0}
+ 'verify' {if(-not(Recovery)){throw 'Offline boot verification requires recovery'};Verify-Windows $job $r.expected $true;$true|ConvertTo-Json -Compress;exit 0}
+ 'verify_online' {if(Recovery){throw 'Windows startup verification requires the running installed Windows VM'};Verify-Windows $job $r.expected $false;$true|ConvertTo-Json -Compress;exit 0}
+ 'restore' {if(-not(Recovery)){throw 'Automatic boot restoration requires recovery'};Verify-Windows $job $r.expected $true;Bcd @('/default',$original);Bcd @('/timeout',([string]$job.boot.original_timeout));$after=Describe-Boot;if($after.default_entry-ne (Guid-Text $job.boot.original_default)-or $after.timeout-ne [uint32]$job.boot.original_timeout){throw 'Normal boot readback failed'};$true|ConvertTo-Json -Compress;exit 0}
  'cancel' {if(Recovery){throw 'Cancel before recovery execution from Windows'};$before=Describe-Boot;if($before.default_entry -notin @((Guid-Text $job.boot.original_default),(Guid-Text $job.boot.recovery_entry))){throw 'Boot default changed externally; automatic cancellation cannot overwrite it'};& "$env:SystemRoot\System32\shutdown.exe" /a 2>$null | Out-Null;Bcd @('/default',$original);Bcd @('/timeout',([string]$job.boot.original_timeout));Delete-OwnedEntry $entry;Delete-OwnedEntry ('{'+(Guid-Text $r.prepared.ramdisk_options)+'}');$true|ConvertTo-Json -Compress;exit 0}
  'complete' {if(Recovery){throw 'Retire recovery boot only after verified Windows startup'};$before=Describe-Boot;if($before.default_entry-ne (Guid-Text $job.boot.original_default)){throw 'Normal boot default changed before recovery retirement'};Delete-OwnedEntry $entry;Delete-OwnedEntry ('{'+(Guid-Text $r.prepared.ramdisk_options)+'}');$true|ConvertTo-Json -Compress;exit 0}
  default {throw 'Unsupported recovery boot request'}

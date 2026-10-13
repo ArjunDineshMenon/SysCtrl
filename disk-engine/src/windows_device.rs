@@ -43,9 +43,17 @@ mod native {
             DeviceIoControl(
                 file.as_raw_handle(),
                 code,
-                input.as_ptr().cast(),
+                if input.is_empty() {
+                    std::ptr::null()
+                } else {
+                    input.as_ptr().cast()
+                },
                 input.len() as u32,
-                output.as_mut_ptr().cast(),
+                if output.is_empty() {
+                    std::ptr::null_mut()
+                } else {
+                    output.as_mut_ptr().cast()
+                },
                 output.len() as u32,
                 &mut returned,
                 std::ptr::null_mut(),
@@ -314,6 +322,36 @@ mod native {
         }
         Ok(())
     }
+    pub fn volume_nt_device_path(path: &str) -> Result<String, EngineError> {
+        if !path.starts_with("\\\\?\\Volume{") || !path.ends_with("}\\") {
+            return Err(bad(
+                "Expected a volume GUID path for boot binding verification",
+            ));
+        }
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn QueryDosDeviceW(name: *const u16, target: *mut u16, size: u32) -> u32;
+        }
+        let name = format!("{}\0", &path[4..path.len() - 1])
+            .encode_utf16()
+            .collect::<Vec<_>>();
+        let mut buffer = vec![0u16; 32768];
+        let count =
+            unsafe { QueryDosDeviceW(name.as_ptr(), buffer.as_mut_ptr(), buffer.len() as u32) };
+        if count == 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        let end = buffer
+            .iter()
+            .position(|c| *c == 0)
+            .ok_or_else(|| bad("Volume device binding is incomplete"))?;
+        let device =
+            String::from_utf16(&buffer[..end]).map_err(|_| bad("Invalid volume device binding"))?;
+        if !device.starts_with("\\Device\\HarddiskVolume") {
+            return Err(bad("Unsupported boot volume device type"));
+        }
+        Ok(device)
+    }
     /// Read NTFS's actual dirty-volume flag; HealthStatus alone is insufficient.
     pub fn volume_is_clean(path: &str) -> Result<bool, EngineError> {
         if !path.starts_with("\\\\?\\Volume{") || !path.ends_with("}\\") {
@@ -464,6 +502,17 @@ mod native {
         pub fn locked_volume_count(&self) -> usize {
             self.locks.len()
         }
+        /// Synchronize the kernel's partition cache after an approved raw GPT
+        /// commit, while the recovery target is still offline.
+        pub fn refresh_partition_cache(&self) -> Result<(), EngineError> {
+            self.disk.file.sync_all()?;
+            // IOCTL_DISK_UPDATE_PROPERTIES: invalidate and re-enumerate after
+            // raw partition-table changes; Update-Disk alone only refreshes
+            // the Storage provider's cached disk object.
+            const IOCTL_DISK_UPDATE_PROPERTIES: u32 = 0x00070140;
+            control(&self.disk.file, IOCTL_DISK_UPDATE_PROPERTIES, &[], &mut [])?;
+            Ok(())
+        }
     }
     impl BlockDevice for WindowsDisk {
         fn identity(&self) -> &ImageIdentity {
@@ -504,5 +553,6 @@ pub use native::require_blank_storage_lab_disk;
 #[cfg(windows)]
 pub use native::{
     require_blank_lab_disk, require_blank_windows_lab_disk, require_qemu_recovery_context,
-    require_recovery_storage_policy, volume_is_clean, ReadOnlyDisk, WindowsDisk,
+    require_recovery_storage_policy, volume_is_clean, volume_nt_device_path, ReadOnlyDisk,
+    WindowsDisk,
 };

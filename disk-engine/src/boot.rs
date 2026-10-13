@@ -43,6 +43,7 @@ enum Request<'a> {
     },
     Restore {
         job: &'a RecoveryJob,
+        expected: &'a VolumeBindings,
     },
     Cancel {
         job: &'a RecoveryJob,
@@ -53,6 +54,14 @@ enum Request<'a> {
         prepared: &'a Prepared,
     },
     Verify {
+        job: &'a RecoveryJob,
+        expected: &'a VolumeBindings,
+    },
+    VerifyOnline {
+        job: &'a RecoveryJob,
+        expected: &'a VolumeBindings,
+    },
+    LocateBoot {
         job: &'a RecoveryJob,
     },
 }
@@ -102,10 +111,12 @@ pub fn schedule(approval: &VerifiedJob, prepared: &Prepared) -> Result<(), Engin
     Ok(())
 }
 pub fn restore(approval: &VerifiedJob) -> Result<(), EngineError> {
+    let expected = volume_bindings(approval)?;
     let _: bool = windows_storage::invoke_fixed(
         include_str!("boot.ps1"),
         &Request::Restore {
             job: approval.job(),
+            expected: &expected,
         },
     )?;
     Ok(())
@@ -131,10 +142,59 @@ pub fn complete(approval: &VerifiedJob, prepared: &Prepared) -> Result<(), Engin
     Ok(())
 }
 pub fn verify(approval: &VerifiedJob) -> Result<(), EngineError> {
+    let expected = volume_bindings(approval)?;
     let _: bool = windows_storage::invoke_fixed(
         include_str!("boot.ps1"),
         &Request::Verify {
             job: approval.job(),
+            expected: &expected,
+        },
+    )?;
+    Ok(())
+}
+
+#[derive(Serialize)]
+struct VolumeBindings {
+    windows_nt_device: String,
+    recovery_nt_device: String,
+}
+fn volume_bindings(approval: &VerifiedJob) -> Result<VolumeBindings, EngineError> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Volumes {
+        windows_volume_path: String,
+        recovery_volume_path: String,
+    }
+    let volumes: Volumes = windows_storage::invoke_fixed(
+        include_str!("boot.ps1"),
+        &Request::LocateBoot {
+            job: approval.job(),
+        },
+    )?;
+    #[cfg(windows)]
+    return Ok(VolumeBindings {
+        windows_nt_device: crate::windows_device::volume_nt_device_path(
+            &volumes.windows_volume_path,
+        )?,
+        recovery_nt_device: crate::windows_device::volume_nt_device_path(
+            &volumes.recovery_volume_path,
+        )?,
+    });
+    #[cfg(not(windows))]
+    {
+        let _ = (volumes.windows_volume_path, volumes.recovery_volume_path);
+        Err(EngineError::Invalid(
+            "Windows boot verification requires Windows".into(),
+        ))
+    }
+}
+pub fn verify_online(approval: &VerifiedJob) -> Result<(), EngineError> {
+    let expected = volume_bindings(approval)?;
+    let _: bool = windows_storage::invoke_fixed(
+        include_str!("boot.ps1"),
+        &Request::VerifyOnline {
+            job: approval.job(),
+            expected: &expected,
         },
     )?;
     Ok(())

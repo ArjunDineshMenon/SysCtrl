@@ -24,7 +24,7 @@ function Target-Disk {
     if ($disks.Count -ne 1) { throw 'Disk identity is missing or ambiguous.' }
     $d = $disks[0]
     $inspection=$r.mode-eq 'inspect'
-    $policyOperation=$r.mode-in @('online','offline','clear_recovery_policy_readonly')
+    $policyOperation=$r.mode-in @('online','offline','refresh','clear_recovery_policy_readonly')
     if (($d.IsOffline -and -not $inspection -and -not $policyOperation) -or ($d.IsReadOnly -and -not $inspection -and $r.mode-ne 'clear_recovery_policy_readonly') -or $d.IsClustered -or ($d.HealthStatus-ne 'Healthy' -and -not $inspection -and -not($policyOperation-and $d.IsOffline-and $d.HealthStatus-eq 'Unknown')) -or $d.BusType -in @('Spaces','RAID') -or $d.LogicalSectorSize -notin @(512,4096)) { throw ('Unsupported disk state: offline='+$d.IsOffline+'; read-only='+$d.IsReadOnly+'; clustered='+$d.IsClustered+'; health='+$d.HealthStatus+'; bus='+$d.BusType+'; logical sector='+$d.LogicalSectorSize) }
     return $d
 }

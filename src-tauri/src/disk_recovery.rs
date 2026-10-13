@@ -975,6 +975,7 @@ mod native {
                 return Err(error("Final NTFS readback failed"));
             }
         }
+        boot::verify_online(approval).map_err(error)?;
         for operation in &approval.job().operations {
             if let job::Operation::Create {
                 partition_guid,

@@ -18,7 +18,7 @@ This is a development record, not release approval. Work stays on `sysctrl/custo
 
 ## Verified checkpoint, 2026-10-13
 
-- Disk-engine suite: 31 tests passed with all features, including the isolated child-process lease fixture. These use disposable image files, synthetic NTFS records and fake OS responses; they do not prove real NTFS relocation or Windows bootability.
+- Disk-engine suite: 32 tests passed with all features, including isolated child-process lease and read-only volume-GUID/device mapping tests. These tests do not prove real NTFS relocation or Windows bootability.
 - Native app: 67 tests passed; one elevated disposable-VHD test intentionally ignored. No physical layout writes were run.
 - UI production build and native Clippy passed. Six targeted recovery browser cases passed, including preparation/scheduling failures; browser native commands are mocked.
 - A static native worker runs in a locally serviced x64 WinPE QEMU guest with WMI, NetFx, Scripting, PowerShell, StorageWMI, SecureStartup and WinReCfg packages. The latest probes exercise storage identity, OfflineAll policy, NTFS limits and the dirty-volume ioctl. Boot inspection has not yet been validated against an installed Windows system store.
@@ -45,7 +45,9 @@ No automatic whole-batch rollback is promised. Cancellation after writes begin r
 
 The `recovery-lab` Cargo feature adds a separate `sysctrl-storage-lab` executable; normal app builds exclude it. It accepts only the explicitly labelled disposable QEMU 8 GiB data disk and a separate 4 GiB tools/journal disk. It signs a fixed six-operation job, reserves scratch and uses the same native storage executor as production. Its wrapper omits Windows boot operations and records `windows_boot_verified: false`; a passing storage fixture cannot authorize a production release.
 
-The first fixture (`.tools/storage-lab-run-v1`) was launched with a fresh data image and journal overlay. Results remain pending until its recorded output, final layout, file SHA256, security descriptor and alternate stream are verified. No host disk is passed through. Its sequence is shrink → overlapping move right → overlapping move left → relocate left → grow → create/format NTFS. This does not cover Windows-volume movement or crash recovery.
+The first fixture (`.tools/storage-lab-run-v1`) stopped in initial `Format-Volume` setup with StorageWMI error 4, before the signed batch began. Its screen and images are retained. The second fixture uses a fresh image/overlay, explicit RAW-volume access paths before formatting, and earlier transcript/error capture. Its recorded output, final layout, file SHA256, security descriptor and alternate stream still need verification. No host disk is passed through. Its sequence is shrink → overlapping move right → overlapping move left → relocate left → grow → create/format NTFS. This does not cover Windows-volume movement or crash recovery.
+
+Raw GPT completion now calls `IOCTL_DISK_UPDATE_PROPERTIES` on the approved offline target, refreshes the Storage provider and compares all cached partition GUIDs/types/offsets/sizes with reciprocal GPT before mounting. An inconsistent cache stops with the disk offline. This sequence is compiled; real-VM success remains required. Boot verification now maps observed volume GUIDs to NT device paths and checks Windows/WinRE BCD device bindings, the recovery sequence and enablement; these checks have not yet passed installed-Windows validation.
 
 The Windows evaluation launcher separately requires an explicit licence-acceptance switch. It has not been run while the user's licence answer is pending.
 

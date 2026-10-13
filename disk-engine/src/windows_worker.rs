@@ -62,13 +62,36 @@ mod native {
             Ok(path)
         }
         fn refresh(&self, approval: &VerifiedJob) -> Result<(), EngineError> {
-            self.online(approval)?;
+            // Raw GPT commits do not establish that Windows' cached partition
+            // offsets changed. Refresh and compare while still offline, before
+            // any NTFS filesystem can be mounted at an obsolete address.
+            let disk = WindowsDisk::open(approval)?;
+            disk.refresh_partition_cache()?;
+            drop(disk);
             let response: Readback = windows_storage::invoke(&Request::Refresh {
                 disk_guid: approval.job().disk.guid.clone(),
             })?;
             if !response.verified {
                 return Err(bad(response.message));
             }
+            let snapshot = self.snapshot(approval)?;
+            let mut raw = ReadOnlyDisk::open(snapshot.number)?;
+            let layout = gpt::inspect(&mut raw, snapshot.disk.logical_sector)?;
+            if layout.partitions.len() != snapshot.volumes.len()
+                || layout.partitions.iter().any(|p| {
+                    !snapshot.volumes.iter().any(|v| {
+                        v.partition.guid == p.id
+                            && v.partition.type_guid == p.type_id
+                            && v.partition.offset == p.first_lba * u64::from(layout.sector_size)
+                            && v.partition.size
+                                == (p.last_lba - p.first_lba + 1) * u64::from(layout.sector_size)
+                    })
+                })
+            {
+                return Err(bad("Windows cached partition geometry does not match verified GPT after refresh. The target remains offline; do not mount it."));
+            }
+            drop(raw);
+            self.online(approval)?;
             Ok(())
         }
         fn online(&self, approval: &VerifiedJob) -> Result<(), EngineError> {

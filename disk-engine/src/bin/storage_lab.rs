@@ -169,6 +169,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     persist_json(&root.join("approved-job.json"), &signed)?;
     persist_json(&root.join("trust.json"), &trust)?;
+    let initial_bindings = serde_json::json!({
+        "data": windows_device::volume_nt_device_path(data.path.as_deref().ok_or("Data volume path absent")?)?,
+        "journal": windows_device::volume_nt_device_path(journal_volume.path.as_deref().ok_or("Journal volume path absent")?)?,
+    });
+    persist_json(
+        &root.join("initial-volume-bindings.json"),
+        &initial_bindings,
+    )?;
     let approval = VerifiedJob::verify(&signed, &trust)?;
     for (index, operation) in fixture.operations.iter().enumerate() {
         if let Operation::Move { from, to, size, .. } = operation {
