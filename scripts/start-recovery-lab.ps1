@@ -1,4 +1,4 @@
-param([string]$Iso='.tools/vm-bootstrap/bootstrap.iso',[string]$Output='.tools/vm-bootstrap-run',[int]$QmpPort=4455,[string]$ExistingDisk='',[ValidateSet('max','Nehalem')][string]$Cpu='Nehalem')
+param([string]$Iso='.tools/vm-bootstrap/bootstrap.iso',[string]$Output='.tools/vm-bootstrap-run',[int]$QmpPort=4455,[string]$ExistingDisk='',[ValidateSet('max','Nehalem')][string]$Cpu='Nehalem',[switch]$StorageLab)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version 3.0
 $workspaceTask=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
@@ -32,6 +32,14 @@ if($ExistingDisk){
 }else{& ($qemuRoot+'\qemu-img.exe') create -f qcow2 $disk 4G}
 if($LASTEXITCODE-ne 0){throw 'Virtual scratch creation failed'}
 Copy-Item -LiteralPath ($qemuRoot+'\share\edk2-i386-vars.fd') -Destination $vars
+$scratchBus='labahci.0';$bootBus='labahci.1';$dataDisk=$null
+if($StorageLab){
+  if(-not $ExistingDisk){throw 'Storage validation requires the owned journal/tools backing image'}
+  $dataDisk=$outputPath+'\data.qcow2'
+  & ($qemuRoot+'\qemu-img.exe') create -f qcow2 $dataDisk 8G
+  if($LASTEXITCODE-ne 0){throw 'Fresh disposable data image creation failed'}
+  $scratchBus='labahci.1';$bootBus='labahci.2'
+}
 # This launcher intentionally accepts no device passthrough, arbitrary QEMU arguments,
 # shared folders or networking. The only writable guest disks are new regular files.
 $arguments=@('-name',$vmName,'-machine','q35','-accel','tcg,thread=multi','-cpu',$Cpu,'-smp','2','-m','4096',
@@ -39,15 +47,16 @@ $arguments=@('-name',$vmName,'-machine','q35','-accel','tcg,thread=multi','-cpu'
  '-drive',('if=pflash,format=raw,file="'+$vars+'"'),
  '-device','ich9-ahci,id=labahci',
  '-drive',('if=none,id=scratch,format=qcow2,file="'+$disk+'"'),
- '-device','ide-hd,drive=scratch,bus=labahci.0,serial=SYSCTRL_LAB_SCRATCH',
+ '-device',('ide-hd,drive=scratch,bus='+$scratchBus+',serial=SYSCTRL_LAB_SCRATCH'),
  '-drive',('if=none,id=bootcd,format=raw,media=cdrom,readonly=on,file="'+$isoPath+'"'),
- '-device','ide-cd,drive=bootcd,bus=labahci.1','-boot','order=d',
+ '-device',('ide-cd,drive=bootcd,bus='+$bootBus),'-boot','order=d',
  '-smbios','type=1,manufacturer=QEMU,product=Standard PC',
  '-nic','none','-display','none','-vga','std',
  '-qmp',('tcp:127.0.0.1:'+$QmpPort+',server=on,wait=off'))
+if($StorageLab){$arguments+=@('-drive',('if=none,id=data,format=qcow2,file="'+$dataDisk+'"'),'-device','ide-hd,drive=data,bus=labahci.0,serial=SYSCTRL_LAB_DATA')}
 # Quote the SMBIOS product as one argument under Windows process parsing.
 $arguments[$arguments.IndexOf('type=1,manufacturer=QEMU,product=Standard PC')]='"type=1,manufacturer=QEMU,product=Standard PC"'
 $process=Start-Process -FilePath ($qemuRoot+'\qemu-system-x86_64.exe') -ArgumentList $arguments -WindowStyle Hidden -PassThru -RedirectStandardOutput ($outputPath+'\stdout.log') -RedirectStandardError ($outputPath+'\stderr.log')
-$record=[pscustomobject]@{Pid=$process.Id;QmpPort=$QmpPort;VmName=$vmName;Cpu=$Cpu;Disk=$disk;Vars=$vars;Iso=$isoPath;StartedUtc=[DateTime]::UtcNow.ToString('o')}
+$record=[pscustomobject]@{Pid=$process.Id;QmpPort=$QmpPort;VmName=$vmName;Cpu=$Cpu;Disk=$disk;DataDisk=$dataDisk;StorageLab=[bool]$StorageLab;Vars=$vars;Iso=$isoPath;StartedUtc=[DateTime]::UtcNow.ToString('o')}
 $record|ConvertTo-Json|Set-Content -LiteralPath ($outputPath+'\vm.json')
 $record

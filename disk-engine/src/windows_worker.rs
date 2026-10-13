@@ -127,8 +127,8 @@ mod native {
             Ok(())
         }
     }
-    impl Backend for WindowsBackend {
-        fn preflight(
+    impl WindowsBackend {
+        pub fn preflight_storage(
             &mut self,
             approval: &VerifiedJob,
             status: &Status,
@@ -250,6 +250,16 @@ mod native {
             if !snapshot.recovery || !snapshot.qemu {
                 return Err(bad("Recovery context changed"));
             }
+            Ok(())
+        }
+    }
+    impl Backend for WindowsBackend {
+        fn preflight(
+            &mut self,
+            approval: &VerifiedJob,
+            status: &Status,
+        ) -> Result<(), EngineError> {
+            self.preflight_storage(approval, status)?;
             // Read Windows boot files before the first write. Final verification
             // also checks registered recovery and boot references after all steps.
             if !status.writes_started {
@@ -447,6 +457,15 @@ mod native {
             })
         }
         fn verify_final(&mut self, approval: &VerifiedJob) -> Result<(), EngineError> {
+            self.verify_storage_final(approval)?;
+            boot::verify(approval)
+        }
+        fn restore_normal_boot(&mut self, approval: &VerifiedJob) -> Result<(), EngineError> {
+            boot::restore(approval)
+        }
+    }
+    impl WindowsBackend {
+        pub fn verify_storage_final(&mut self, approval: &VerifiedJob) -> Result<(), EngineError> {
             let snapshot = self.snapshot(approval)?;
             let mut disk = ReadOnlyDisk::open(snapshot.number)?;
             let layout = gpt::inspect(&mut disk, snapshot.disk.logical_sector)?;
@@ -496,10 +515,7 @@ mod native {
                     }
                 }
             }
-            boot::verify(approval)
-        }
-        fn restore_normal_boot(&mut self, approval: &VerifiedJob) -> Result<(), EngineError> {
-            boot::restore(approval)
+            Ok(())
         }
     }
     pub fn run_from_prepared_image(retry: bool) -> Result<Status, EngineError> {
@@ -581,5 +597,9 @@ mod native {
         VerifiedJob::verify(&signed, &trust)
     }
 }
+/// Explicit development-only storage harness. The normal worker always also
+/// verifies and restores Windows boot; fixture execution does not claim that.
+#[cfg(all(windows, feature = "recovery-lab"))]
+pub use native::WindowsBackend as LabStorageBackend;
 #[cfg(windows)]
 pub use native::*;

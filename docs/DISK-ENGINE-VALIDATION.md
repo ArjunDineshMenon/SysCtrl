@@ -18,7 +18,7 @@ This is a development record, not release approval. Work stays on `sysctrl/custo
 
 ## Verified checkpoint, 2026-10-13
 
-- Disk-engine suite: 30 tests passed. These use disposable image files, synthetic NTFS records and fake OS responses; they do not prove real NTFS relocation or Windows bootability.
+- Disk-engine suite: 31 tests passed with all features, including the isolated child-process lease fixture. These use disposable image files, synthetic NTFS records and fake OS responses; they do not prove real NTFS relocation or Windows bootability.
 - Native app: 67 tests passed; one elevated disposable-VHD test intentionally ignored. No physical layout writes were run.
 - UI production build and native Clippy passed. Six targeted recovery browser cases passed, including preparation/scheduling failures; browser native commands are mocked.
 - A static native worker runs in a locally serviced x64 WinPE QEMU guest with WMI, NetFx, Scripting, PowerShell, StorageWMI, SecureStartup and WinReCfg packages. The latest probes exercise storage identity, OfflineAll policy, NTFS limits and the dirty-volume ioctl. Boot inspection has not yet been validated against an installed Windows system store.
@@ -40,6 +40,14 @@ A prepared job is never permission to execute. Both the worker and reusable exec
 6. Validate spare physical hardware, storage drivers, sector sizes and Secure Boot; then check installers before any public publication.
 
 No automatic whole-batch rollback is promised. Cancellation after writes begin remains unavailable until a proven boot-safe boundary is implemented. A backup warning can be acknowledged without declaring a backup, but cannot replace mandatory surviving recovery storage and scratch.
+
+## Real NTFS storage fixture
+
+The `recovery-lab` Cargo feature adds a separate `sysctrl-storage-lab` executable; normal app builds exclude it. It accepts only the explicitly labelled disposable QEMU 8 GiB data disk and a separate 4 GiB tools/journal disk. It signs a fixed six-operation job, reserves scratch and uses the same native storage executor as production. Its wrapper omits Windows boot operations and records `windows_boot_verified: false`; a passing storage fixture cannot authorize a production release.
+
+The first fixture (`.tools/storage-lab-run-v1`) was launched with a fresh data image and journal overlay. Results remain pending until its recorded output, final layout, file SHA256, security descriptor and alternate stream are verified. No host disk is passed through. Its sequence is shrink → overlapping move right → overlapping move left → relocate left → grow → create/format NTFS. This does not cover Windows-volume movement or crash recovery.
+
+The Windows evaluation launcher separately requires an explicit licence-acceptance switch. It has not been run while the user's licence answer is pending.
 
 Tuning navigation and new-write endpoints are removed. Reviewed restoration of previously applied CPU/GPU settings remains available; no restoration runs automatically. OS migration and Linux/macOS disk writes remain outside this release.
 

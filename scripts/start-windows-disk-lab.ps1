@@ -1,5 +1,6 @@
-param([string]$Iso='.tools/windows-deploy-media/recovery-probe.iso',[string]$EvaluationIso='.tools/recovery-downloads/windows11-enterprise-eval.iso',[string]$Output='.tools/windows-disk-lab',[int]$QmpPort=4456)
+param([string]$Iso='.tools/windows-deploy-media/recovery-probe.iso',[string]$EvaluationIso='.tools/recovery-downloads/windows11-enterprise-eval.iso',[string]$Output='.tools/windows-disk-lab',[int]$QmpPort=4456,[switch]$AcceptEvaluationLicense)
 $ErrorActionPreference='Stop';Set-StrictMode -Version 3.0
+if(-not $AcceptEvaluationLicense){throw 'Windows evaluation installation requires explicit acceptance of Microsoft evaluation licence terms. Image selection alone is not acceptance.'}
 $workspaceTask=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 function Inside-Tools([string]$relative){$path=[IO.Path]::GetFullPath((Join-Path $workspaceTask $relative));if(-not $path.StartsWith($workspaceTask+'\.tools\',[StringComparison]::OrdinalIgnoreCase)-or $path.Contains(',')){throw 'Lab images must remain regular files inside workspace .tools'};return $path}
 $isoPath=Inside-Tools $Iso;$evalPath=Inside-Tools $EvaluationIso;$outputPath=Inside-Tools $Output

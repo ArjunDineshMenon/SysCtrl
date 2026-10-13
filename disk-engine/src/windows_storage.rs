@@ -10,6 +10,7 @@ use std::path::PathBuf;
 pub struct Volume {
     pub partition: Partition,
     pub path: Option<String>,
+    pub drive_letter: Option<String>,
     pub filesystem: Option<String>,
     pub health: String,
     pub encryption: String,

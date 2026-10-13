@@ -248,6 +248,10 @@ mod native {
     pub fn require_blank_windows_lab_disk() -> Result<(), EngineError> {
         require_blank_virtual_disk(64 * 1024 * 1024 * 1024, "SYSCTRL_LAB_WINDOWS")
     }
+    #[cfg(feature = "recovery-lab")]
+    pub fn require_blank_storage_lab_disk() -> Result<(), EngineError> {
+        require_blank_virtual_disk(8 * 1024 * 1024 * 1024, "SYSCTRL_LAB_DATA")
+    }
     fn require_blank_virtual_disk(
         expected_size: u64,
         expected_serial: &str,
@@ -495,6 +499,8 @@ mod native {
         }
     }
 }
+#[cfg(all(windows, feature = "recovery-lab"))]
+pub use native::require_blank_storage_lab_disk;
 #[cfg(windows)]
 pub use native::{
     require_blank_lab_disk, require_blank_windows_lab_disk, require_qemu_recovery_context,

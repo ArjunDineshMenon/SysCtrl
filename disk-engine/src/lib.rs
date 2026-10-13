@@ -1,5 +1,6 @@
 //! Experimental disk-image engine. The public file provider deliberately rejects
-//! device handles: this crate does not authorize or implement physical disk writes.
+//! device handles. Windows device writes are restricted to approved disposable
+//! QEMU recovery jobs; public physical writes remain unavailable.
 pub mod boot;
 pub mod copy;
 pub mod durable;
