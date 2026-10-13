@@ -37,7 +37,7 @@ def main():
     require(all(marker.get(k) is True for k in ("storage_verified", "file_hash_verified", "acl_verified", "stream_verified")), "Fixture verification did not complete")
     require(marker.get("windows_boot_verified") is False, "Storage evidence cannot claim Windows boot verification")
     report = json.loads((root / "SysCtrlStorageLab/storage-report.json").read_text(encoding="utf-8"))
-    require(report["disk"]["serial"] == "SYSCTRL_LAB_DATA" and report["disk"]["size"] == 8 * 1024**3 and report["disk"]["logical_sector"] == 512, "Unexpected fixture identity")
+    require(report["disk"]["serial"] == "SYSCTRL_LAB_DATA" and report["disk"]["size"] == 8 * 1024**3 and report["disk"]["logical_sector"] in (512, 4096), "Unexpected fixture identity")
     results = report["operations"]
     require(len(results) == 6 and all(r["index"] == i and r["verified"] is True for i, r in enumerate(results)), "All six operation readbacks are required")
     baseline = json.loads((root / "storage-baseline.json").read_text(encoding="utf-8-sig"))

@@ -1,4 +1,4 @@
-param([string]$Iso='.tools/vm-bootstrap/bootstrap.iso',[string]$Output='.tools/vm-bootstrap-run',[int]$QmpPort=4455,[string]$ExistingDisk='',[ValidateSet('max','Nehalem')][string]$Cpu='Nehalem',[switch]$StorageLab)
+param([string]$Iso='.tools/vm-bootstrap/bootstrap.iso',[string]$Output='.tools/vm-bootstrap-run',[int]$QmpPort=4455,[string]$ExistingDisk='',[ValidateSet('max','Nehalem')][string]$Cpu='Nehalem',[switch]$StorageLab,[ValidateSet(512,4096)][int]$DataSector=512)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version 3.0
 $workspaceTask=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
@@ -13,6 +13,7 @@ $outputPath=WorkspaceFile $Output
 if(-not(Test-Path -LiteralPath $isoPath -PathType Leaf)){throw 'Boot ISO missing'}
 if(Test-Path -LiteralPath $outputPath){throw 'Use a fresh VM directory; existing evidence is preserved'}
 if($QmpPort-lt 1024-or $QmpPort-gt 65535){throw 'Invalid local QMP port'}
+if(-not $StorageLab-and $DataSector-ne 512){throw 'A custom data sector size applies only to disposable storage validation'}
 $qemuRoot=$workspaceTask+'\.tools\qemu'
 foreach($relative in @('qemu-system-x86_64.exe','qemu-img.exe','share\edk2-x86_64-code.fd','share\edk2-i386-vars.fd')){if(-not(Test-Path -LiteralPath ($qemuRoot+'\'+$relative))){throw ('Missing portable QEMU component '+$relative)}}
 New-Item -ItemType Directory -Path $outputPath|Out-Null
@@ -53,10 +54,10 @@ $arguments=@('-name',$vmName,'-machine','q35','-accel','tcg,thread=multi','-cpu'
  '-smbios','type=1,manufacturer=QEMU,product=Standard PC',
  '-nic','none','-display','none','-vga','std',
  '-qmp',('tcp:127.0.0.1:'+$QmpPort+',server=on,wait=off'))
-if($StorageLab){$arguments+=@('-drive',('if=none,id=data,format=qcow2,file="'+$dataDisk+'"'),'-device','ide-hd,drive=data,bus=labahci.0,serial=SYSCTRL_LAB_DATA')}
+if($StorageLab){$arguments+=@('-drive',('if=none,id=data,format=qcow2,file="'+$dataDisk+'"'),'-device',('ide-hd,drive=data,bus=labahci.0,serial=SYSCTRL_LAB_DATA,logical_block_size='+$DataSector+',physical_block_size='+$DataSector))}
 # Quote the SMBIOS product as one argument under Windows process parsing.
 $arguments[$arguments.IndexOf('type=1,manufacturer=QEMU,product=Standard PC')]='"type=1,manufacturer=QEMU,product=Standard PC"'
 $process=Start-Process -FilePath ($qemuRoot+'\qemu-system-x86_64.exe') -ArgumentList $arguments -WindowStyle Hidden -PassThru -RedirectStandardOutput ($outputPath+'\stdout.log') -RedirectStandardError ($outputPath+'\stderr.log')
-$record=[pscustomobject]@{Pid=$process.Id;QmpPort=$QmpPort;VmName=$vmName;Cpu=$Cpu;Disk=$disk;DataDisk=$dataDisk;StorageLab=[bool]$StorageLab;Vars=$vars;Iso=$isoPath;StartedUtc=[DateTime]::UtcNow.ToString('o')}
+$record=[pscustomobject]@{Pid=$process.Id;QmpPort=$QmpPort;VmName=$vmName;Cpu=$Cpu;Disk=$disk;DataDisk=$dataDisk;DataLogicalSector=$DataSector;StorageLab=[bool]$StorageLab;Vars=$vars;Iso=$isoPath;StartedUtc=[DateTime]::UtcNow.ToString('o')}
 $record|ConvertTo-Json|Set-Content -LiteralPath ($outputPath+'\vm.json')
 $record

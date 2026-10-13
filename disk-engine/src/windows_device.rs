@@ -297,7 +297,13 @@ mod native {
                 "Bootstrap must use the explicitly labelled disposable scratch image",
             ));
         }
-        let mut first = [0u8; 512];
+        // A 512-byte read is invalid on a 4096-byte logical-sector device.
+        // The entire first MiB is aligned for either supported sector size.
+        let logical_sector = u32::from_le_bytes(geometry[20..24].try_into().unwrap());
+        if !matches!(logical_sector, 512 | 4096) {
+            return Err(bad("Unsupported virtual-disk logical sector size"));
+        }
+        let mut first = vec![0u8; 1024 * 1024];
         let mut read = file;
         read.read_exact(&mut first)?;
         // WinPE may assign the four-byte MBR disk signature before startnet.
@@ -311,13 +317,10 @@ mod native {
                 "Bootstrap disk already contains metadata; refusing to format it",
             ));
         }
-        read.seek(SeekFrom::Start(512))?;
-        let mut remaining = vec![0u8; 1024 * 1024 - 512];
-        read.read_exact(&mut remaining)?;
         read.seek(SeekFrom::Start(expected_size - 1024 * 1024))?;
         let mut tail = vec![0u8; 1024 * 1024];
         read.read_exact(&mut tail)?;
-        if remaining.iter().chain(tail.iter()).any(|b| *b != 0) {
+        if tail.iter().any(|b| *b != 0) {
             return Err(bad("Bootstrap disk contains GPT or filesystem metadata"));
         }
         Ok(())

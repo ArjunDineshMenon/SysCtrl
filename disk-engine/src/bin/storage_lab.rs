@@ -113,7 +113,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         || target.number != 0
         || target.disk.size != 8 * 1024_u64.pow(3)
         || target.disk.serial.as_deref() != Some("SYSCTRL_LAB_DATA")
-        || target.disk.logical_sector != 512
+        || !matches!(target.disk.logical_sector, 512 | 4096)
         || (args[0] != "resume" && (target.offline || target.read_only))
         || storage.disk.serial.as_deref() != Some("SYSCTRL_LAB_SCRATCH")
         || storage.disk.size != 4 * 1024_u64.pow(3)
@@ -197,15 +197,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     std::fs::create_dir(&root)?;
     let mut raw = ReadOnlyDisk::open(target.number)?;
-    let layout = gpt::inspect(&mut raw, 512)?;
+    let layout = gpt::inspect(&mut raw, target.disk.logical_sector)?;
+    let sector = u64::from(target.disk.logical_sector);
     let baseline = layout
         .partitions
         .iter()
         .map(|p| Partition {
             guid: p.id.clone(),
             type_guid: p.type_id.clone(),
-            offset: p.first_lba * 512,
-            size: (p.last_lba - p.first_lba + 1) * 512,
+            offset: p.first_lba * sector,
+            size: (p.last_lba - p.first_lba + 1) * sector,
             attributes: p.attributes,
         })
         .collect::<Vec<_>>();
