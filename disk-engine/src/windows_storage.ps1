@@ -114,7 +114,11 @@ switch ([string]$r.mode) {
         if ([uint64]$p.Offset -ne [uint64]$r.offset -or [uint64]$p.Size -notin @([uint64]$r.before_size,[uint64]$r.size)) { throw 'Resize geometry changed.' }
         $bounds=$p | Storage\Get-PartitionSupportedSize
         if ([uint64]$r.size -lt [uint64]$bounds.SizeMin -or [uint64]$r.size -gt [uint64]$bounds.SizeMax) {throw 'Requested size is outside the current NTFS allocation limits.'}
-        if ([uint64]$p.Size -ne [uint64]$r.size) {Storage\Resize-Partition -InputObject $p -Size ([uint64]$r.size) -Confirm:$false | Out-Null}
+        # A prior interrupted grow can enlarge GPT before growing NTFS. Retry
+        # the provider when filesystem readback is still short; equal partition
+        # geometry alone must never be mistaken for completed resizing.
+        $filesystemShort=[uint64]$v.Size-lt [uint64]$r.size-and ([uint64]$r.size-[uint64]$v.Size)-gt 1MB
+        if ([uint64]$p.Size -ne [uint64]$r.size-or $filesystemShort) {Storage\Resize-Partition -InputObject $p -Size ([uint64]$r.size) -Confirm:$false | Out-Null}
         $p=Target-Partition $disk; $v=Healthy-Volume $p
         if ([uint64]$p.Size -ne [uint64]$r.size -or [uint64]$v.Size -gt [uint64]$p.Size -or ([uint64]$p.Size-[uint64]$v.Size) -gt 1MB) {throw 'Partition/filesystem readback does not match the approved resize. Recovery must stop.'}
         @{verified=$true;message='NTFS and partition size readback matched.'} | ConvertTo-Json -Compress;exit 0

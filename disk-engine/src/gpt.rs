@@ -104,6 +104,35 @@ pub fn verify_ntfs_geometry(
     Ok(())
 }
 
+/// Prove boot-record geometry before mounting after an interrupted resize.
+/// Only explicitly approved filesystem sizes contained in the current partition
+/// can be considered; caller must first verify GPT against the signed job.
+pub fn verify_ntfs_mount_boundary(
+    image: &mut impl BlockDevice,
+    offset: u64,
+    partition_size: u64,
+    sector_size: u32,
+    approved_resize_sizes: &[u64],
+) -> Result<u64> {
+    if approved_resize_sizes.len() > 2 {
+        return Err(bad("Unexpected filesystem recovery candidates"));
+    }
+    let mut candidates = vec![partition_size];
+    for size in approved_resize_sizes {
+        if *size <= partition_size && !candidates.contains(size) {
+            candidates.push(*size);
+        }
+    }
+    let mut cause = String::new();
+    for size in candidates {
+        match verify_ntfs_geometry(image, offset, size, sector_size) {
+            Ok(()) => return Ok(size),
+            Err(error) => cause = error.to_string(),
+        }
+    }
+    Err(bad(&format!("NTFS boot records do not prove a filesystem inside the approved partition. Refusing any recovery mount or write. {cause}")))
+}
+
 fn header(bytes: &[u8], at: u64, opposite: u64, total: u64) -> Result<()> {
     if &bytes[..8] != b"EFI PART"
         || u32le(bytes, 8) != 0x10000

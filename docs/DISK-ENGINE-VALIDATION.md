@@ -51,6 +51,8 @@ Fixture v2 completed initial partition creation/formatting but stopped in test-s
 
 Raw GPT completion now calls `IOCTL_DISK_UPDATE_PROPERTIES` on the approved offline target, refreshes the Storage provider and compares all cached partition GUIDs/types/offsets/sizes with reciprocal GPT before mounting. An inconsistent cache stops with the disk offline. This sequence is compiled; real-VM success remains required. Boot verification now maps observed volume GUIDs to NT device paths and checks Windows/WinRE BCD device bindings, the recovery sequence and enablement; these checks have not yet passed installed-Windows validation.
 
+The interrupted-resize preflight now checks primary/backup NTFS boot records before mounting. Only the current partition size or the signed resize's known before/after filesystem sizes can be considered, and a filesystem must fit within the current GPT region. A synthetic interruption test passes for a valid smaller filesystem inside the original partition, rejects an oversized filesystem and rejects a corrupt backup record. Equal partition size with short filesystem readback now retries `Resize-Partition`; provider acceptance/readback in that interruption state remains a VM test requirement. This is boot-record geometry validation, not a complete NTFS checker.
+
 The Windows evaluation launcher separately requires an explicit licence-acceptance switch. It has not been run while the user's licence answer is pending.
 
 Tuning navigation and new-write endpoints are removed. Reviewed restoration of previously applied CPU/GPU settings remains available; no restoration runs automatically. OS migration and Linux/macOS disk writes remain outside this release.

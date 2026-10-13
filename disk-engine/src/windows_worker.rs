@@ -265,6 +265,52 @@ mod native {
                     "Recovery layout differs from the approved before/after geometry",
                 ));
             }
+            for p in &layout.partitions {
+                if !matches!(
+                    p.type_id.as_str(),
+                    "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7" | "de94bba4-06d1-4d40-a16a-bfd50179d6ac"
+                ) {
+                    continue;
+                }
+                // An owned creation can still be RAW. Its durable GPT intent
+                // is checked above and the formatter refuses foreign data.
+                if status.creation_metadata_verified
+                    && matches!(
+                        approval.job().operations.get(status.operation_index),
+                        Some(Operation::Create { partition_guid, .. }) if partition_guid == &p.id
+                    )
+                {
+                    continue;
+                }
+                let sector = u64::from(layout.sector_size);
+                let offset = p.first_lba * sector;
+                let partition_size = (p.last_lba - p.first_lba + 1) * sector;
+                let mut candidates = vec![];
+                if status.writes_started {
+                    if let Some(Operation::Resize {
+                        partition_guid,
+                        before_size,
+                        size,
+                        ..
+                    }) = approval.job().operations.get(status.operation_index)
+                    {
+                        if partition_guid == &p.id {
+                            // An interrupted shrink can have a valid smaller
+                            // filesystem inside the old partition, or a grow
+                            // can have its old filesystem inside the new one.
+                            // Never mount a filesystem larger than its region.
+                            candidates.extend([*before_size, *size]);
+                        }
+                    }
+                }
+                gpt::verify_ntfs_mount_boundary(
+                    &mut raw,
+                    offset,
+                    partition_size,
+                    layout.sector_size,
+                    &candidates,
+                )?;
+            }
             drop(raw);
             if snapshot.offline {
                 self.online(approval)?;

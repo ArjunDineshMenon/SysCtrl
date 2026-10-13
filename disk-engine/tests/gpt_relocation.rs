@@ -75,6 +75,56 @@ fn fixture_sector(sector: usize) -> (tempfile::TempDir, std::path::PathBuf, Vec<
 }
 
 #[test]
+fn interrupted_resize_must_prove_a_known_filesystem_contained_by_the_partition() {
+    let (_dir, path, mut bytes, _) = fixture();
+    let offset = (START * SECTOR) as u64;
+    let original = (LENGTH * SECTOR) as u64;
+    let smaller = original / 2;
+    // Filesystem shrink completed, but GPT still describes the larger region.
+    let mut boot = bytes[offset as usize..offset as usize + SECTOR].to_vec();
+    boot[40..48].copy_from_slice(&(smaller / 512 - 1).to_le_bytes());
+    bytes[offset as usize..offset as usize + SECTOR].copy_from_slice(&boot);
+    let backup = (offset + smaller - 512) as usize;
+    bytes[backup..backup + SECTOR].copy_from_slice(&boot);
+    fs::write(&path, &bytes).unwrap();
+    {
+        let mut image = SafeImage::open(&path).unwrap();
+        assert_eq!(
+            gpt::verify_ntfs_mount_boundary(
+                &mut image,
+                offset,
+                original,
+                512,
+                &[original, smaller]
+            )
+            .unwrap(),
+            smaller
+        );
+        assert!(gpt::verify_ntfs_mount_boundary(&mut image, offset, original, 512, &[]).is_err());
+        assert!(gpt::verify_ntfs_mount_boundary(
+            &mut image,
+            offset,
+            smaller / 2,
+            512,
+            &[original, smaller]
+        )
+        .is_err());
+    }
+    // A matching requested size does not excuse a corrupt backup boot record.
+    bytes[backup + 100] ^= 1;
+    fs::write(&path, &bytes).unwrap();
+    let mut image = SafeImage::open(&path).unwrap();
+    assert!(gpt::verify_ntfs_mount_boundary(
+        &mut image,
+        offset,
+        original,
+        512,
+        &[original, smaller]
+    )
+    .is_err());
+}
+
+#[test]
 fn windows_saturated_protective_mbr_is_preserved_during_relocation() {
     let (dir, path, mut before, id) = fixture();
     before[458..462].copy_from_slice(&u32::MAX.to_le_bytes());
