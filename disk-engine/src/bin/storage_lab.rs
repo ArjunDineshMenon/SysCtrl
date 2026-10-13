@@ -56,6 +56,27 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 && v.filesystem.as_deref() == Some("NTFS")
         })
         .ok_or("The exact initial NTFS fixture geometry is absent")?;
+    let assessed = windows_storage::inspect(&target.disk.guid, Some(&data.partition.guid))?;
+    if assessed.disk != target.disk {
+        return Err("Fixture disk changed during allocation-limit assessment".into());
+    }
+    let minimum = assessed
+        .volumes
+        .iter()
+        .find(|v| v.partition.guid == data.partition.guid)
+        .and_then(|v| v.min_size)
+        .ok_or("The actual NTFS shrink minimum is unavailable")?;
+    let smaller = minimum
+        .checked_add(8 * mib)
+        .ok_or("Shrink boundary overflow")?
+        .div_ceil(mib)
+        .checked_mul(mib)
+        .ok_or("Shrink alignment overflow")?
+        .max(256 * mib);
+    if smaller >= 512 * mib {
+        return Err(format!("The NTFS fixture cannot shrink under its measured minimum {minimum}; no allocation limit is bypassed").into());
+    }
+    println!("Measured NTFS minimum: {minimum} bytes; fixture shrink target: {smaller} bytes.");
     let journal_volume = storage
         .volumes
         .iter()
@@ -101,31 +122,31 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 partition_guid: id.clone(),
                 offset: 512 * mib,
                 before_size: 512 * mib,
-                size: 128 * mib,
+                size: smaller,
             },
             Operation::Move {
                 partition_guid: id.clone(),
                 from: 512 * mib,
                 to: 513 * mib,
-                size: 128 * mib,
+                size: smaller,
             },
             Operation::Move {
                 partition_guid: id.clone(),
                 from: 513 * mib,
                 to: 512 * mib,
-                size: 128 * mib,
+                size: smaller,
             },
             Operation::Move {
                 partition_guid: id.clone(),
                 from: 512 * mib,
                 to: 256 * mib,
-                size: 128 * mib,
+                size: smaller,
             },
             Operation::Resize {
                 partition_guid: id.clone(),
                 offset: 256 * mib,
-                before_size: 128 * mib,
-                size: 256 * mib,
+                before_size: smaller,
+                size: 512 * mib,
             },
             Operation::Create {
                 partition_guid: new_id,
@@ -169,6 +190,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     persist_json(&root.join("approved-job.json"), &signed)?;
     persist_json(&root.join("trust.json"), &trust)?;
+    persist_json(
+        &root.join("filesystem-limit-probe.json"),
+        &serde_json::json!({"minimum":minimum,"approved_shrink_target":smaller}),
+    )?;
     let initial_bindings = serde_json::json!({
         "data": windows_device::volume_nt_device_path(data.path.as_deref().ok_or("Data volume path absent")?)?,
         "journal": windows_device::volume_nt_device_path(journal_volume.path.as_deref().ok_or("Journal volume path absent")?)?,

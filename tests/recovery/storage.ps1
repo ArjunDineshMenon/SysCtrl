@@ -37,7 +37,7 @@ try {
     & $worker run (([Guid]$target.Guid).ToString('D')) (([Guid]$storage.Guid).ToString('D')) CONFIRM-DISPOSABLE-FIXTURE
     if($LASTEXITCODE-ne 0){throw 'Native storage fixture failed; preserve journal and virtual disks'}
     $final=@(Get-Partition -DiskNumber 0|Where-Object{([Guid]$_.Guid).ToString('D')-eq $before.partition_guid})
-    if($final.Count-ne 1-or $final[0].Offset-ne 256MB-or $final[0].Size-ne 256MB){throw 'Final data geometry differs from the approved operations'}
+    if($final.Count-ne 1-or $final[0].Offset-ne 256MB-or $final[0].Size-ne 512MB){throw 'Final data geometry differs from the approved operations'}
     if(-not $final[0].DriveLetter){throw 'Verified data fixture has no current access letter'}
     $file=([string]$final[0].DriveLetter)+':\sentinel.bin'
     if((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash-ne $before.hash-or (Get-Acl -LiteralPath $file).Sddl-cne $before.acl-or (Get-Content -LiteralPath $file -Stream sysctrl-test-stream -Raw)-cne $before.stream){throw 'File content, security descriptor or alternate stream changed'}
