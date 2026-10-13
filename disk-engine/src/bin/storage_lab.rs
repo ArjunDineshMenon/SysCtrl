@@ -14,6 +14,84 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         windows_worker::LabStorageBackend,
         EngineError, MoveSpec,
     };
+    fn execute_fixture(
+        root: &Path,
+        approval: &VerifiedJob,
+        interrupt_copy: bool,
+        resuming: bool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        // This wrapper excludes Windows boot verification. Production still
+        // requires the actual installed Windows boot and WinRE checks.
+        struct FixtureBackend(LabStorageBackend);
+        impl Backend for FixtureBackend {
+            fn preflight(&mut self, a: &VerifiedJob, s: &Status) -> Result<(), EngineError> {
+                self.0.preflight_storage(a, s)
+            }
+            fn execute(
+                &mut self,
+                a: &VerifiedJob,
+                op: &Operation,
+                s: &mut Status,
+                j: &mut Journal,
+            ) -> Result<recovery::OperationResult, EngineError> {
+                self.0.execute(a, op, s, j)
+            }
+            fn verify_final(&mut self, a: &VerifiedJob) -> Result<(), EngineError> {
+                self.0.verify_storage_final(a)
+            }
+            fn restore_normal_boot(&mut self, _: &VerifiedJob) -> Result<(), EngineError> {
+                Ok(())
+            }
+        }
+        let mut backend = LabStorageBackend::new(root.to_path_buf());
+        if interrupt_copy {
+            let marker = root.join("worker-exit-checkpoint.json");
+            backend.set_lab_checkpoint(move |index, checkpoint| {
+                if let sysctrl_disk_engine::transaction::CommitCheckpoint::CopyProgress {
+                    completed,
+                    total,
+                } = checkpoint
+                {
+                    if index == 1 && completed >= 16 * 1_048_576 {
+                        if let Err(error) = persist_json(&marker, &serde_json::json!({
+                            "kind": "abrupt_worker_exit", "operation": index,
+                            "completed": completed, "total": total,
+                        })) {
+                            eprintln!("Cannot record the interruption checkpoint: {error}");
+                            std::process::exit(87);
+                        }
+                        println!("LAB_WORKER_EXIT: verified copy checkpoint; no Rust unwinding or error-state write.");
+                        std::process::exit(86);
+                    }
+                }
+            });
+        }
+        let mut journal = Journal::open(&root.join("job.journal"))?;
+        if resuming {
+            let before: Status = journal.read()?.ok_or("Confirmed fixture journal absent")?;
+            if root.join("worker-exit-checkpoint.json").exists()
+                && (before.state != recovery::State::Running
+                    || before.operation_index != 1
+                    || before.active_move.is_none())
+            {
+                return Err("Interrupted fixture has no matching durable in-progress move".into());
+            }
+            println!("RESUME_STORAGE_FIXTURE: reusing the existing signed job and checkpoints.");
+        } else {
+            let mut state = recovery::load_or_initialize(approval, &mut journal)?;
+            state.state = recovery::State::Scheduled;
+            journal.write(&state)?;
+            journal.write(&state)?;
+        }
+        println!("STORAGE_FIXTURE_START: six real NTFS/GPT operations; no installed Windows or boot modification.");
+        let state = recovery::run(approval, &mut journal, &mut FixtureBackend(backend), false)?;
+        let report = serde_json::json!({ "storage_verified": true, "windows_boot_verified": false,
+            "operations": state.results, "disk": approval.job().disk, "projected": approval.projected(),
+            "abrupt_worker_exit_resumed": resuming && root.join("worker-exit-checkpoint.json").exists() });
+        persist_json(&root.join("storage-report.json"), &report)?;
+        println!("{}", report);
+        Ok(())
+    }
     windows_device::require_recovery_storage_policy()?;
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     if args == ["probe-blank"] {
@@ -21,8 +99,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         println!("Disposable 8 GiB data disk is blank.");
         return Ok(());
     }
-    if args.len() != 4 || args[0] != "run" || args[3] != "CONFIRM-DISPOSABLE-FIXTURE" {
-        return Err("Usage: probe-blank | run TARGET_DISK_GUID JOURNAL_DISK_GUID CONFIRM-DISPOSABLE-FIXTURE".into());
+    if args.len() != 4
+        || !matches!(args[0].as_str(), "run" | "run-crash-copy" | "resume")
+        || args[3] != "CONFIRM-DISPOSABLE-FIXTURE"
+    {
+        return Err("Usage: probe-blank | run|run-crash-copy|resume TARGET_DISK_GUID JOURNAL_DISK_GUID CONFIRM-DISPOSABLE-FIXTURE".into());
     }
     let _lease = sysctrl_disk_engine::system_lease::SystemLease::try_acquire()?;
     let target = windows_storage::inspect(&args[1], None)?;
@@ -33,8 +114,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         || target.disk.size != 8 * 1024_u64.pow(3)
         || target.disk.serial.as_deref() != Some("SYSCTRL_LAB_DATA")
         || target.disk.logical_sector != 512
-        || target.offline
-        || target.read_only
+        || (args[0] != "resume" && (target.offline || target.read_only))
         || storage.disk.serial.as_deref() != Some("SYSCTRL_LAB_SCRATCH")
         || storage.disk.size != 4 * 1024_u64.pow(3)
         || storage.offline
@@ -42,9 +122,44 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         || storage.disk.guid == target.disk.guid
     {
         return Err(
-            "Storage fixture requires the owned online 8 GiB data and separate 4 GiB journal disks"
+            "Storage fixture requires the owned 8 GiB data and separate online 4 GiB journal disks"
                 .into(),
         );
+    }
+    let journal_volume = storage
+        .volumes
+        .iter()
+        .find(|v| v.filesystem.as_deref() == Some("NTFS"))
+        .ok_or("Untouched journal NTFS volume absent")?;
+    let letter = journal_volume
+        .drive_letter
+        .as_deref()
+        .ok_or("Journal access letter absent")?;
+    if letter.len() != 1 || !letter.bytes().all(|b| b.is_ascii_uppercase()) {
+        return Err("Invalid journal drive letter".into());
+    }
+    let mount = format!("{letter}:/");
+    let root = Path::new(&mount).join("SysCtrlStorageLab");
+    if args[0] == "resume" {
+        copy::checked_path(&root, false)?;
+        let signed: SignedJob =
+            serde_json::from_slice(&std::fs::read(root.join("approved-job.json"))?)?;
+        let trust: Trust = serde_json::from_slice(&std::fs::read(root.join("trust.json"))?)?;
+        let approval = VerifiedJob::verify(&signed, &trust)?;
+        if approval.job().disk != target.disk
+            || approval.job().storage.disk_guid != storage.disk.guid
+            || approval.job().storage.partition_guid != journal_volume.partition.guid
+            || approval.job().storage.range.offset != journal_volume.partition.offset
+            || approval.job().storage.range.length != journal_volume.partition.size
+            || approval.job().job_id != "e".repeat(32)
+            || approval.job().operations.len() != 6
+        {
+            return Err("Existing signed fixture or untouched journal identity changed".into());
+        }
+        if !root.join("job.journal").is_file() {
+            return Err("Existing confirmed fixture journal is mandatory for resume".into());
+        }
+        return execute_fixture(&root, &approval, false, true);
     }
     let mib = 1_048_576u64;
     let data = target
@@ -77,20 +192,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Err(format!("The NTFS fixture cannot shrink under its measured minimum {minimum}; no allocation limit is bypassed").into());
     }
     println!("Measured NTFS minimum: {minimum} bytes; fixture shrink target: {smaller} bytes.");
-    let journal_volume = storage
-        .volumes
-        .iter()
-        .find(|v| v.filesystem.as_deref() == Some("NTFS"))
-        .ok_or("Untouched journal NTFS volume absent")?;
-    let letter = journal_volume
-        .drive_letter
-        .as_deref()
-        .ok_or("Journal access letter absent")?;
-    if letter.len() != 1 || !letter.bytes().all(|b| b.is_ascii_uppercase()) {
-        return Err("Invalid journal drive letter".into());
-    }
-    let mount = format!("{letter}:/");
-    let root = Path::new(&mount).join("SysCtrlStorageLab");
     if root.exists() {
         return Err("Use a fresh virtual-disk overlay; fixture evidence already exists".into());
     }
@@ -218,46 +319,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             )?;
         }
     }
-    // This deliberately excludes Windows boot verification. The report is
-    // storage-only evidence; the production worker still requires real boot.
-    struct FixtureBackend(LabStorageBackend);
-    impl Backend for FixtureBackend {
-        fn preflight(&mut self, a: &VerifiedJob, s: &Status) -> Result<(), EngineError> {
-            self.0.preflight_storage(a, s)
-        }
-        fn execute(
-            &mut self,
-            a: &VerifiedJob,
-            op: &Operation,
-            s: &mut Status,
-            j: &mut Journal,
-        ) -> Result<recovery::OperationResult, EngineError> {
-            self.0.execute(a, op, s, j)
-        }
-        fn verify_final(&mut self, a: &VerifiedJob) -> Result<(), EngineError> {
-            self.0.verify_storage_final(a)
-        }
-        fn restore_normal_boot(&mut self, _: &VerifiedJob) -> Result<(), EngineError> {
-            Ok(())
-        }
-    }
-    let mut journal = Journal::open(&root.join("job.journal"))?;
-    let mut state = recovery::load_or_initialize(&approval, &mut journal)?;
-    state.state = recovery::State::Scheduled;
-    journal.write(&state)?;
-    journal.write(&state)?;
-    println!("STORAGE_FIXTURE_START: six real NTFS/GPT operations; no installed Windows or boot modification.");
-    let state = recovery::run(
-        &approval,
-        &mut journal,
-        &mut FixtureBackend(LabStorageBackend::new(root.clone())),
-        false,
-    )?;
-    let report = serde_json::json!({ "storage_verified": true, "windows_boot_verified": false,
-        "operations": state.results, "disk": fixture.disk, "projected": approval.projected() });
-    persist_json(&root.join("storage-report.json"), &report)?;
-    println!("{}", report);
-    Ok(())
+    execute_fixture(&root, &approval, args[0] == "run-crash-copy", false)
 }
 fn main() {
     #[cfg(windows)]

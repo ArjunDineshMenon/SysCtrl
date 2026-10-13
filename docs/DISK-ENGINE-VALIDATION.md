@@ -18,7 +18,7 @@ This is a development record, not release approval. Work stays on `sysctrl/custo
 
 ## Verified checkpoint, 2026-10-13
 
-- Disk-engine suite: 32 tests passed with all features, including isolated child-process lease and read-only volume-GUID/device mapping tests. These tests do not prove real NTFS relocation or Windows bootability.
+- Disk-engine suite: 35 tests passed with all features, including isolated child-process lease, read-only volume-GUID/device mapping, Windows protective-MBR and interrupted-resize geometry tests. These tests do not prove real NTFS relocation or Windows bootability.
 - Native app: 67 tests passed; one elevated disposable-VHD test intentionally ignored. No physical layout writes were run.
 - UI production build and native Clippy passed. Six targeted recovery browser cases passed, including preparation/scheduling failures; browser native commands are mocked.
 - A static native worker runs in a locally serviced x64 WinPE QEMU guest with WMI, NetFx, Scripting, PowerShell, StorageWMI, SecureStartup and WinReCfg packages. The latest probes exercise storage identity, OfflineAll policy, NTFS limits and the dirty-volume ioctl. Boot inspection has not yet been validated against an installed Windows system store.
@@ -60,6 +60,8 @@ Raw GPT completion calls `IOCTL_DISK_UPDATE_PROPERTIES` on the approved offline 
 The interrupted-resize preflight now checks primary/backup NTFS boot records before mounting. Only the current partition size or the signed resize's known before/after filesystem sizes can be considered, and a filesystem must fit within the current GPT region. A synthetic interruption test passes for a valid smaller filesystem inside the original partition, rejects an oversized filesystem and rejects a corrupt backup record. Equal partition size with short filesystem readback now retries `Resize-Partition`; provider acceptance/readback in that interruption state remains a VM test requirement. This is boot-record geometry validation, not a complete NTFS checker.
 
 The Windows evaluation launcher separately requires an explicit licence-acceptance switch. It has not been run while the user's licence answer is pending.
+
+The development-only storage runner now supports a deliberately abrupt process exit after 16 MiB of verified copying in the overlapping right move. It flushes an evidence marker, exits without Rust unwinding or an error-state journal write, then the harness invokes a separate process to resume the existing signed job, scratch and redundant journals. It refuses missing confirmation records or changed disk/journal identities. The observer is compiled only with `recovery-lab`; default worker/app builds contain no injection interface. The fixture uses `storage-interrupted` media mode and is running on fresh virtual disks. Real process-resumption results remain pending. This does not simulate VM power loss, an interrupted Storage-service call, or Windows boot restoration.
 
 Tuning navigation and new-write endpoints are removed. Reviewed restoration of previously applied CPU/GPU settings remains available; no restoration runs automatically. OS migration and Linux/macOS disk writes remain outside this release.
 

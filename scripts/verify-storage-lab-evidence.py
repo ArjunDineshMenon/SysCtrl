@@ -22,6 +22,7 @@ def main():
     parser.add_argument("directory", help="Extracted evidence directory in .tools")
     parser.add_argument("image", help="Closed raw data-disk copy in .tools")
     parser.add_argument("--sentinel", help="Independently extracted sentinel.bin")
+    parser.add_argument("--require-worker-resume", action="store_true", help="Require the deliberate process-exit/resume fixture")
     args = parser.parse_args()
     tools = pathlib.Path(__file__).resolve().parent.parent / ".tools"
 
@@ -40,6 +41,11 @@ def main():
     results = report["operations"]
     require(len(results) == 6 and all(r["index"] == i and r["verified"] is True for i, r in enumerate(results)), "All six operation readbacks are required")
     baseline = json.loads((root / "storage-baseline.json").read_text(encoding="utf-8-sig"))
+    resumed = report.get("abrupt_worker_exit_resumed", False)
+    if args.require_worker_resume or resumed:
+        require(resumed is True and marker.get("abrupt_worker_exit_resumed") is True, "Worker-resumption evidence is missing")
+        interruption = json.loads((root / "SysCtrlStorageLab/worker-exit-checkpoint.json").read_text(encoding="utf-8"))
+        require(interruption["kind"] == "abrupt_worker_exit" and interruption["operation"] == 1 and 16 * 1024**2 <= interruption["completed"] < interruption["total"], "Expected interruption during the overlapping move was not recorded")
 
     # Independently read both versioned journal slots and their checksums.
     journal = (root / "SysCtrlStorageLab/job.journal").read_bytes()
@@ -110,7 +116,7 @@ def main():
     if args.sentinel:
         sentinel_verified = hashlib.sha256(local(args.sentinel).read_bytes()).hexdigest().upper() == baseline["hash"]
         require(sentinel_verified, "Independent extracted file hash differs from baseline")
-    print(json.dumps({"six_operation_readbacks": True, "redundant_journal_verified": True, "gpt_copies_verified": True, "ntfs_boot_geometry_verified": True, "partition_identity_preserved": True, "independent_file_hash_verified": sentinel_verified, "guest_acl_and_stream_checks": True, "windows_boot_verified": False, "physical_hardware_verified": False, "partitions": partitions}, indent=2))
+    print(json.dumps({"six_operation_readbacks": True, "redundant_journal_verified": True, "gpt_copies_verified": True, "ntfs_boot_geometry_verified": True, "partition_identity_preserved": True, "independent_file_hash_verified": sentinel_verified, "guest_acl_and_stream_checks": True, "abrupt_worker_exit_resumed": resumed, "vm_power_interruption_verified": False, "windows_boot_verified": False, "physical_hardware_verified": False, "partitions": partitions}, indent=2))
 
 
 if __name__ == "__main__":

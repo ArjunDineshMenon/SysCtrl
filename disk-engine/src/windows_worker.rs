@@ -27,10 +27,24 @@ mod native {
     }
     pub struct WindowsBackend {
         root: PathBuf,
+        #[cfg(feature = "recovery-lab")]
+        lab_checkpoint: Option<Box<dyn FnMut(usize, transaction::CommitCheckpoint)>>,
     }
     impl WindowsBackend {
         pub fn new(root: PathBuf) -> Self {
-            Self { root }
+            Self {
+                root,
+                #[cfg(feature = "recovery-lab")]
+                lab_checkpoint: None,
+            }
+        }
+        /// Development-only observer; omitted from normal worker/app builds.
+        #[cfg(feature = "recovery-lab")]
+        pub fn set_lab_checkpoint(
+            &mut self,
+            observer: impl FnMut(usize, transaction::CommitCheckpoint) + 'static,
+        ) {
+            self.lab_checkpoint = Some(Box::new(observer));
         }
         fn snapshot(&self, approval: &VerifiedJob) -> Result<Snapshot, EngineError> {
             let snapshot = windows_storage::inspect(&approval.job().disk.guid, None)?;
@@ -424,6 +438,10 @@ mod native {
                         &directory,
                         &plan,
                         |checkpoint| {
+                            #[cfg(feature = "recovery-lab")]
+                            if let Some(observer) = &mut self.lab_checkpoint {
+                                observer(index, checkpoint);
+                            }
                             match checkpoint {
                                 transaction::CommitCheckpoint::CopyProgress {
                                     completed,
