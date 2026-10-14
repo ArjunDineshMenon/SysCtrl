@@ -9,6 +9,7 @@ web-dist/
 website/dist/
 website/.astro/
 .tools/
+__pycache__/
 test-results/
 playwright-report/
 .env
