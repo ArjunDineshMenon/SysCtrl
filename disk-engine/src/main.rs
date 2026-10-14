@@ -63,6 +63,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             std::fs::write(directory.join("trust.json"),serde_json::to_vec_pretty(&trust)?)?;
             println!("{}",serde_json::json!({"job_id":trust.job_id,"digest":trust.job_digest,"execution_scope":"qemu_validation"}));
         }
+        Some("verify-job") if args.len()==3 => {
+            let signed:sysctrl_disk_engine::job::SignedJob=serde_json::from_slice(&std::fs::read(&args[1])?)?;
+            let trust:sysctrl_disk_engine::job::Trust=serde_json::from_slice(&std::fs::read(&args[2])?)?;
+            let approval=sysctrl_disk_engine::job::VerifiedJob::verify(&signed,&trust)?;
+            println!("{}",serde_json::json!({"approval_verified":true,"job_id":approval.job().job_id,"digest":approval.digest(),"operation_count":approval.job().operations.len(),"execution_scope":approval.job().execution_scope,"scheduled":false}));
+        }
         Some("inspect-image") if args.len()==3 => {
             let mut image=SafeImage::open(&args[1])?;
             println!("{}",serde_json::to_string_pretty(&gpt::inspect(&mut image,args[2].parse()?)?)?);
@@ -74,7 +80,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         Some("apply-image-job") if args.len()==4 && args[3]=="CONFIRM-IMAGE-WRITE" => {
             println!("{}",serde_json::to_string_pretty(&transaction::execute(Path::new(&args[1]),Path::new(&args[2]))?)?);
         }
-        _=>return Err("Usage: inspect-image IMAGE SECTOR_SIZE | plan-image-move IMAGE SECTOR_SIZE PARTITION_GUID TARGET_LBA EMPTY_JOB_DIR | apply-image-job IMAGE JOB_DIR CONFIRM-IMAGE-WRITE | sign-job INPUT EMPTY_DIR | run-recovery [retry-verified] | inspect-storage DISK_GUID [PARTITION_GUID] | probe-boot | probe-volume DISK_GUID PARTITION_GUID. Windows recovery writes require the signed job bound into the prepared QEMU WinPE image. Public physical writes remain disabled.".into()),
+        _=>return Err("Usage: inspect-image IMAGE SECTOR_SIZE | plan-image-move IMAGE SECTOR_SIZE PARTITION_GUID TARGET_LBA EMPTY_JOB_DIR | apply-image-job IMAGE JOB_DIR CONFIRM-IMAGE-WRITE | sign-job INPUT EMPTY_DIR | verify-job APPROVED_JOB TRUST | run-recovery [retry-verified] | inspect-storage DISK_GUID [PARTITION_GUID] | probe-boot | probe-volume DISK_GUID PARTITION_GUID. Windows recovery writes require the signed job bound into the prepared QEMU WinPE image. Public physical writes remain disabled.".into()),
     }
     Ok(())
 }

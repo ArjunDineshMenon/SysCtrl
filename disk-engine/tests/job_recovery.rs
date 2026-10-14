@@ -70,6 +70,40 @@ fn signatures_bind_job_key_identity_storage_and_every_operation() {
     assert!(VerifiedJob::verify(&tampered, &other).is_err());
 }
 #[test]
+fn verification_cli_is_read_only_and_rejects_tampered_or_malformed_approvals() {
+    let directory = tempfile::tempdir().unwrap();
+    let approved_path = directory.path().join("approved.json");
+    let trust_path = directory.path().join("trust.json");
+    let (signed, trust) = sign(&approval()).unwrap();
+    let bytes = serde_json::to_vec(&signed).unwrap();
+    std::fs::write(&approved_path, &bytes).unwrap();
+    std::fs::write(&trust_path, serde_json::to_vec(&trust).unwrap()).unwrap();
+    let verify = || {
+        std::process::Command::new(env!("CARGO_BIN_EXE_sysctrl-disk-engine"))
+            .arg("verify-job")
+            .arg(&approved_path)
+            .arg(&trust_path)
+            .output()
+            .unwrap()
+    };
+    let output = verify();
+    assert!(output.status.success());
+    let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(result["approval_verified"], true);
+    assert_eq!(result["scheduled"], false);
+    assert_eq!(result["digest"], trust.job_digest);
+    assert_eq!(std::fs::read(&approved_path).unwrap(), bytes);
+    assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 2);
+    let tampered = SignedJob {
+        payload: signed.payload.replace("qemu_validation", "physical"),
+        signature: signed.signature,
+    };
+    std::fs::write(&approved_path, serde_json::to_vec(&tampered).unwrap()).unwrap();
+    assert!(!verify().status.success());
+    std::fs::write(&approved_path, b"{}").unwrap();
+    assert!(!verify().status.success());
+}
+#[test]
 fn protected_storage_and_partition_types_never_receive_write_permission() {
     let mut job = approval();
     job.storage.range.offset = 250 * 1_048_576;

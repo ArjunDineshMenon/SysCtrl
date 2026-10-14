@@ -37,6 +37,7 @@ def main():
     require(all(marker.get(k) is True for k in ("storage_verified", "file_hash_verified", "acl_verified", "stream_verified")), "Fixture verification did not complete")
     require(marker.get("windows_boot_verified") is False, "Storage evidence cannot claim Windows boot verification")
     report = json.loads((root / "SysCtrlStorageLab/storage-report.json").read_text(encoding="utf-8"))
+    require(report.get("storage_verified") is True and report.get("windows_boot_verified") is False, "Report and storage-only completion marker disagree")
     require(report["disk"]["serial"] == "SYSCTRL_LAB_DATA" and report["disk"]["size"] == 8 * 1024**3 and report["disk"]["logical_sector"] in (512, 4096), "Unexpected fixture identity")
     results = report["operations"]
     require(len(results) == 6 and all(r["index"] == i and r["verified"] is True for i, r in enumerate(results)), "All six operation readbacks are required")
@@ -61,7 +62,9 @@ def main():
         records.append((sequence, json.loads(payload)))
     records.sort(key=lambda r: r[0])
     require(records[0][0] + 1 == records[1][0], "Journal generations disagree")
+    trust = json.loads((root / "SysCtrlStorageLab/trust.json").read_text(encoding="utf-8"))
     for _, state in records:
+        require(state["job_id"] == trust["job_id"] and state["job_digest"] == trust["job_digest"], "Journal belongs to a different approval; independently verify its signature with verify-job")
         require(state["state"] == "awaiting_windows_verification" and state["operation_index"] == 6 and state["results"] == results and state["active_move"] is None and state["active_create"] is None, "Final redundant storage checkpoints disagree")
 
     sector = report["disk"]["logical_sector"]
@@ -90,6 +93,11 @@ def main():
             require(zlib.crc32(entries) == table_crc, "GPT entries checksum mismatch")
             return first, last, entries
 
+        mbr = read(0, sector)
+        require(mbr[510:512] == b"\x55\xaa", "Protective MBR signature mismatch")
+        protective = mbr[446:462]
+        start, count = struct.unpack_from("<II", protective, 8)
+        require(protective[0] == 0 and protective[4] == 0xee and start == 1 and count in (min(sectors - 1, 0xffffffff), 0xffffffff) and not any(mbr[462:510]), "Unexpected protective or hybrid MBR")
         primary, backup = header(1, sectors - 1), header(sectors - 1, 1)
         require(primary == backup, "Primary/backup GPT disagree")
         partitions = []
