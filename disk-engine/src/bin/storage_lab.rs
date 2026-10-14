@@ -94,8 +94,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     windows_device::require_recovery_storage_policy()?;
     let args = std::env::args().skip(1).collect::<Vec<_>>();
-    if args == ["probe-blank"] {
-        windows_device::require_blank_storage_lab_disk()?;
+    if args.len() == 2 && args[0] == "probe-blank" {
+        windows_device::require_blank_storage_lab_disk(args[1].parse()?)?;
         println!("Disposable 8 GiB data disk is blank.");
         return Ok(());
     }
@@ -103,14 +103,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         || !matches!(args[0].as_str(), "run" | "run-crash-copy" | "resume")
         || args[3] != "CONFIRM-DISPOSABLE-FIXTURE"
     {
-        return Err("Usage: probe-blank | run|run-crash-copy|resume TARGET_DISK_GUID JOURNAL_DISK_GUID CONFIRM-DISPOSABLE-FIXTURE".into());
+        return Err("Usage: probe-blank DISK_NUMBER | run|run-crash-copy|resume TARGET_DISK_GUID JOURNAL_DISK_GUID CONFIRM-DISPOSABLE-FIXTURE".into());
     }
     let _lease = sysctrl_disk_engine::system_lease::SystemLease::try_acquire()?;
     let target = windows_storage::inspect(&args[1], None)?;
     let storage = windows_storage::inspect(&args[2], None)?;
     if !target.qemu
         || !target.recovery
-        || target.number != 0
         || target.disk.size != 8 * 1024_u64.pow(3)
         || target.disk.serial.as_deref() != Some("SYSCTRL_LAB_DATA")
         || !matches!(target.disk.logical_sector, 512 | 4096)

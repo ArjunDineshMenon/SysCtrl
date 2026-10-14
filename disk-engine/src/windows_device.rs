@@ -257,10 +257,20 @@ mod native {
         require_blank_virtual_disk(64 * 1024 * 1024 * 1024, "SYSCTRL_LAB_WINDOWS")
     }
     #[cfg(feature = "recovery-lab")]
-    pub fn require_blank_storage_lab_disk() -> Result<(), EngineError> {
-        require_blank_virtual_disk(8 * 1024 * 1024 * 1024, "SYSCTRL_LAB_DATA")
+    pub fn require_blank_storage_lab_disk(number: u32) -> Result<(), EngineError> {
+        if number > 63 {
+            return Err(bad("Invalid disposable data-disk number"));
+        }
+        require_blank_virtual_disk_on(number, 8 * 1024 * 1024 * 1024, "SYSCTRL_LAB_DATA")
     }
     fn require_blank_virtual_disk(
+        expected_size: u64,
+        expected_serial: &str,
+    ) -> Result<(), EngineError> {
+        require_blank_virtual_disk_on(0, expected_size, expected_serial)
+    }
+    fn require_blank_virtual_disk_on(
+        number: u32,
         expected_size: u64,
         expected_serial: &str,
     ) -> Result<(), EngineError> {
@@ -268,7 +278,7 @@ mod native {
         let file = OpenOptions::new()
             .read(true)
             .share_mode(3)
-            .open("\\\\.\\PhysicalDrive0")?;
+            .open(format!("\\\\.\\PhysicalDrive{number}"))?;
         let mut geometry = vec![0u8; 4096];
         let n = control(&file, 0x000700a0, &[], &mut geometry)?;
         if n < 32 || u64::from_le_bytes(geometry[24..32].try_into().unwrap()) != expected_size {
