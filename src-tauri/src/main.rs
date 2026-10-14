@@ -43,7 +43,7 @@ fn main() {
             ipc::start_storage_scan, ipc::get_storage_scan, ipc::cancel_storage_scan, ipc::end_process,
             tuning::get_tuning_status, tuning::restore_gpu_defaults,
             cpu_tuning::get_cpu_tuning_status, cpu_tuning::restore_cpu_policy,
-            ipc::get_disk_inventory, ipc::inspect_disk_resize, ipc::preview_disk_operation, ipc::apply_disk_operation,
+            ipc::get_disk_inventory, ipc::open_windows_disk_management, ipc::inspect_disk_resize, ipc::preview_disk_operation, ipc::apply_disk_operation,
             disk_batch::preview_disk_batch, disk_recovery::get_disk_recovery_status,
             disk_recovery::prepare_disk_recovery, disk_recovery::schedule_disk_batch,
             disk_recovery::cancel_disk_recovery])

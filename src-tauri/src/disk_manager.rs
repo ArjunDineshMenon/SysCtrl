@@ -162,6 +162,81 @@ impl DiskManager {
     pub fn inventory(&self) -> Result<DiskInventory, DiskError> {
         inventory(None)
     }
+    /// Open the fixed Windows console only after an explicit app action.
+    /// The console owns its own later user interactions; this launches no
+    /// partition command and cannot grant SysCtrl relocation capabilities.
+    pub fn open_windows_disk_management(&self) -> Result<(), DiskError> {
+        #[cfg(not(target_os = "windows"))]
+        {
+            Err(DiskError::new(
+                "unsupported",
+                "Windows Disk Management is available in the Windows desktop app.",
+            ))
+        }
+        #[cfg(target_os = "windows")]
+        {
+            let _mutation = crate::privileges::SYSTEM_MUTATION_LOCK
+                .try_lock()
+                .map_err(|_| {
+                    DiskError::new(
+                        "busy",
+                        "Wait for the current hardware operation before opening another disk tool.",
+                    )
+                })?;
+            if crate::disk_recovery::RECOVERY_RESERVED.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(DiskError::new(
+                    "recovery_pending",
+                    "Finish or cancel the reserved recovery job before opening another disk tool.",
+                ));
+            }
+            let _lease = sysctrl_disk_engine::system_lease::SystemLease::try_acquire()
+                .map_err(|e| DiskError::new("busy", e.to_string()))?;
+            if !crate::privileges::is_administrator() {
+                return Err(DiskError::new(
+                    "administrator_required",
+                    "Reopen SysCtrl as administrator to open Windows Disk Management.",
+                ));
+            }
+            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            if state.busy {
+                return Err(DiskError::new(
+                    "busy",
+                    "Wait for the current disk operation to finish.",
+                ));
+            }
+            let system = crate::privileges::system_directory().ok_or_else(|| {
+                DiskError::new(
+                    "system_path",
+                    "The trusted Windows system directory is unavailable.",
+                )
+            })?;
+            let executable = system.join("mmc.exe");
+            let snapin = system.join("diskmgmt.msc");
+            if !executable.is_file() || !snapin.is_file() {
+                return Err(DiskError::new(
+                    "tool_unavailable",
+                    "Windows Disk Management is not installed or cannot be accessed.",
+                ));
+            }
+            std::process::Command::new(executable)
+                .current_dir(&system)
+                .arg(snapin)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .map_err(|e| {
+                    DiskError::new(
+                        "tool_launch_failed",
+                        format!("Windows Disk Management could not open: {e}"),
+                    )
+                })?;
+            // A review made before using an external partition tool must not
+            // remain available for a one-click retry in this manager.
+            state.pending = None;
+            Ok(())
+        }
+    }
     pub fn inspect_resize(
         &self,
         disk_id: String,
