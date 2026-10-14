@@ -81,6 +81,17 @@ pub fn load_or_initialize(
             initial
         }
     };
+    validate_status(approval, status)
+}
+/// Existing jobs must never acquire fresh preparation state from an empty
+/// journal. Observation, cancellation and completion are not initialization.
+pub fn load_existing(approval: &VerifiedJob, journal: &mut Journal) -> Result<Status, EngineError> {
+    let status = journal.read::<Status>()?.ok_or_else(|| {
+        bad("The existing recovery checkpoint is missing. Preserve the job; do not initialize or reschedule it.")
+    })?;
+    validate_status(approval, status)
+}
+fn validate_status(approval: &VerifiedJob, status: Status) -> Result<Status, EngineError> {
     if status.version != 1
         || status.job_id != approval.job().job_id
         || status.job_digest != approval.digest()
@@ -104,12 +115,7 @@ pub fn run(
     backend: &mut impl Backend,
     retry_failed: bool,
 ) -> Result<Status, EngineError> {
-    if journal.read::<Status>()?.is_none() {
-        return Err(bad(
-            "A persisted scheduled job is required before execution",
-        ));
-    }
-    let mut status = load_or_initialize(approval, journal)?;
+    let mut status = load_existing(approval, journal)?;
     if matches!(status.state, State::Preparing | State::Prepared) {
         return Err(bad("Recovery preparation is not permission to execute; confirm and schedule the reviewed job first"));
     }
@@ -183,7 +189,7 @@ pub fn cancel_before_execution(
     journal: &mut Journal,
     approval: &VerifiedJob,
 ) -> Result<Status, EngineError> {
-    let mut status = load_or_initialize(approval, journal)?;
+    let mut status = load_existing(approval, journal)?;
     if status.writes_started || status.operation_index != 0 {
         return Err(bad(
             "Cancellation is unavailable after writes begin until a verified boot-safe boundary",
@@ -199,7 +205,7 @@ pub fn complete_after_windows_verification(
     approval: &VerifiedJob,
     verified: bool,
 ) -> Result<Status, EngineError> {
-    let mut status = load_or_initialize(approval, journal)?;
+    let mut status = load_existing(approval, journal)?;
     if status.state != State::AwaitingWindowsVerification
         || !verified
         || status.operation_index != approval.job().operations.len()

@@ -68,6 +68,37 @@ fn schedule(approval: &VerifiedJob, journal: &mut Journal) {
     journal.write(&status).unwrap();
     journal.write(&status).unwrap();
 }
+#[test]
+fn existing_job_apis_never_initialize_an_empty_checkpoint() {
+    let approval = approval();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("job.journal");
+    let journal = Journal::open(&path).unwrap();
+    drop(journal);
+    let before = std::fs::read(&path).unwrap();
+    let mut journal = Journal::open(&path).unwrap();
+    assert!(recovery::load_existing(&approval, &mut journal).is_err());
+    assert!(recovery::cancel_before_execution(&mut journal, &approval).is_err());
+    assert!(recovery::complete_after_windows_verification(&mut journal, &approval, true).is_err());
+    let mut backend = Fake::default();
+    assert!(recovery::run(&approval, &mut journal, &mut backend, true).is_err());
+    assert_eq!(backend.setters, 0);
+    drop(journal);
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    let mut journal = Journal::open(&path).unwrap();
+    schedule(&approval, &mut journal);
+    drop(journal);
+    let before = std::fs::read(&path).unwrap();
+    let mut journal = Journal::open(&path).unwrap();
+    assert_eq!(
+        recovery::load_existing(&approval, &mut journal)
+            .unwrap()
+            .state,
+        State::Scheduled
+    );
+    drop(journal);
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+}
 impl Backend for Fake {
     fn preflight(&mut self, _approval: &VerifiedJob, _status: &Status) -> Result<(), EngineError> {
         Ok(())
@@ -189,6 +220,7 @@ fn cancellation_before_start_never_calls_backend() {
     let dir = tempfile::tempdir().unwrap();
     let mut journal = Journal::open(&dir.path().join("job.journal")).unwrap();
     let approval = approval();
+    recovery::load_or_initialize(&approval, &mut journal).unwrap();
     recovery::cancel_before_execution(&mut journal, &approval).unwrap();
     let mut backend = Fake::default();
     assert_eq!(
