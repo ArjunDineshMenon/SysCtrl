@@ -7,6 +7,10 @@ $isoPath=Inside-Tools $Iso;$evalPath=Inside-Tools $EvaluationIso;$outputPath=Ins
 foreach($file in @($isoPath,$evalPath)){if(-not(Test-Path -LiteralPath $file -PathType Leaf)-or (Get-Item -LiteralPath $file).Attributes-band [IO.FileAttributes]::ReparsePoint){throw 'Lab boot media missing or reparse point'}}
 if(Test-Path -LiteralPath $outputPath){throw 'Use a fresh disposable Windows lab directory'}
 if($QmpPort-lt 1024-or $QmpPort-gt 65535){throw 'Invalid QMP port'}
+$osTask=Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
+if([double]$osTask.FreePhysicalMemory/1024-lt 1024-or [double]$osTask.FreeVirtualMemory/1024-lt 5120){throw 'The 4 GiB Windows guest requires at least 1 GiB initially free physical memory and 5 GiB available virtual memory including host headroom'}
+$driveTask=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($workspaceTask))
+if($driveTask.AvailableFreeSpace-lt 32GB){throw 'Preserve at least 32 GiB of free workspace storage before deploying the disposable Windows image'}
 if((Get-FileHash -LiteralPath $evalPath -Algorithm SHA256).Hash-ne 'A61ADEAB895EF5A4DB436E0A7011C92A2FF17BB0357F58B13BBC4062E535E7B9'){throw 'Microsoft evaluation ISO checksum differs from the selected verified media'}
 $qemuRoot=$workspaceTask+'\.tools\qemu';New-Item -ItemType Directory -Path $outputPath|Out-Null
 $target=$outputPath+'\windows.qcow2';$journal=$outputPath+'\journal.qcow2';$vars=$outputPath+'\uefi-vars.fd'
@@ -23,5 +27,6 @@ $arguments=@('-name',$vmName,'-machine','q35','-accel','tcg,thread=multi','-cpu'
  '-drive',('if=none,id=evalcd,format=raw,media=cdrom,readonly=on,file="'+$evalPath+'"'),'-device','ide-cd,drive=evalcd,bus=labahci.3',
  '-boot','order=d','-smbios','"type=1,manufacturer=QEMU,product=Standard PC"','-nic','none','-display','none','-vga','std','-qmp',('tcp:127.0.0.1:'+$QmpPort+',server=on,wait=off'))
 $process=Start-Process -FilePath ($qemuRoot+'\qemu-system-x86_64.exe') -ArgumentList $arguments -WindowStyle Hidden -PassThru -RedirectStandardOutput ($outputPath+'\stdout.log') -RedirectStandardError ($outputPath+'\stderr.log')
-$record=[pscustomobject]@{Pid=$process.Id;QmpPort=$QmpPort;VmName=$vmName;Target=$target;Journal=$journal;Vars=$vars;Iso=$isoPath;EvaluationIso=$evalPath;StartedUtc=[DateTime]::UtcNow.ToString('o')}
+$record=[pscustomobject]@{Pid=$process.Id;QmpPort=$QmpPort;VmName=$vmName;MemoryMiB=4096;EvaluationLicenseAccepted=$true;Target=$target;Journal=$journal;Vars=$vars;Iso=$isoPath;EvaluationIso=$evalPath;StartedUtc=[DateTime]::UtcNow.ToString('o')}
 $record|ConvertTo-Json|Set-Content -LiteralPath ($outputPath+'\vm.json');$record
+if($process.WaitForExit(1000)){throw ('Windows lab exited during startup: '+(Get-Content -LiteralPath ($outputPath+'\stderr.log') -Raw))}

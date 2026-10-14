@@ -26,7 +26,9 @@ try {
   $efi=New-Partition -DiskNumber 0 -Size 512MB -GptType '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}' -DriveLetter Z
   $efi|Format-Volume -FileSystem FAT32 -NewFileSystemLabel SYSCTRLEFI -Confirm:$false|Out-Null
   New-Partition -DiskNumber 0 -Size 16MB -GptType '{e3c9e316-0b5c-4db8-817d-f92df00215ae}'|Out-Null
-  $windows=New-Partition -DiskNumber 0 -Size 40GB -DriveLetter W
+  # Leave an intentional gap before Windows for a later approved left move.
+  # EFI/MSR remain fixed; the fixture does not require moving boot metadata.
+  $windows=New-Partition -DiskNumber 0 -Offset 1GB -Size 40GB -DriveLetter W
   $windows|Format-Volume -FileSystem NTFS -NewFileSystemLabel SYSCTRLWINDOWS -Confirm:$false|Out-Null
   $recovery=New-Partition -DiskNumber 0 -Size 1536MB -DriveLetter R
   $recovery|Format-Volume -FileSystem NTFS -NewFileSystemLabel SYSCTRLWINRE -Confirm:$false|Out-Null
