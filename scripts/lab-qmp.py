@@ -26,7 +26,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('directory')
     parser.add_argument('command', choices=['status', 'screenshot', 'powerdown', 'quit', 'key', 'text'])
-    chords = {'ret': ['ret'], 'esc': ['esc'], 'spc': ['spc'], 'tab': ['tab'], 'win-r': ['meta_l', 'r'], 'alt-f4': ['alt', 'f4']}
+    chords = {'ret': ['ret'], 'esc': ['esc'], 'spc': ['spc'], 'tab': ['tab'], 'win-r': ['meta_l', 'r'], 'alt-f4': ['alt', 'f4'], 'setup-shell': ['shift', 'f10']}
     parser.add_argument('--key', choices=chords)
     parser.add_argument('--text')
     args = parser.parse_args()

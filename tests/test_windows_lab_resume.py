@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 @unittest.skipUnless(os.name == 'nt', 'Windows PowerShell boundary checks')
 class ResumeGuards(unittest.TestCase):
     def setUp(self):
+        (ROOT / '.tools').mkdir(exist_ok=True)
         self.tmp = tempfile.TemporaryDirectory(prefix='resume-guard-', dir=ROOT / '.tools')
         self.directory = Path(self.tmp.name)
         self.record = {
@@ -74,6 +75,10 @@ class ResumeGuards(unittest.TestCase):
     def test_refuses_invalid_qmp_endpoint(self):
         self.record['QmpPort'] = 80
         self.reject('Invalid local QMP port')
+
+    def test_refuses_accelerator_options_in_record(self):
+        self.record['Accelerator'] = 'whpx,ssd=off'
+        self.reject('Unsupported recorded VM accelerator')
 
     def test_refuses_outside_or_qemu_option_paths(self):
         self.record['Target'] = str(ROOT / 'outside.qcow2')
