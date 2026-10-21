@@ -73,6 +73,9 @@ pub enum GpuTuningAction {
     GraphicsOffset {
         mhz: i32,
     },
+    // Only supported backends construct this legacy restoration action.
+    // It remains unavailable to incoming requests on every platform.
+    #[cfg(any(target_os = "windows", target_os = "linux", test))]
     #[serde(skip_deserializing)]
     MemoryOffset {
         mhz: i32,
@@ -139,6 +142,7 @@ pub(crate) const HARDWARE_VALIDATION_REQUIRED: &str = "Clock and voltage writes 
 fn validate_public_action(action: &GpuTuningAction) -> Result<(), TuningError> {
     match action {
         GpuTuningAction::ResetAll => Ok(()),
+        #[cfg(any(target_os = "windows", target_os = "linux", test))]
         GpuTuningAction::MemoryOffset { .. } => Err(TuningError::new(
             "removed_control",
             "Memory clock offset has been removed. Restoring legacy offsets remains supported.",
