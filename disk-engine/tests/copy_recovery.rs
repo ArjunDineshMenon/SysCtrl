@@ -1,10 +1,11 @@
+mod common;
 use std::fs;
 use sysctrl_disk_engine::{
     run_move, run_move_with_checkpoint, Checkpoint, CopyPaths, EngineError, MoveSpec, SafeImage,
 };
 
 fn fixture() -> (tempfile::TempDir, CopyPaths, Vec<u8>) {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = common::tempdir().unwrap();
     let bytes: Vec<u8> = (0..12347)
         .map(|i| ((i * 37 + i / 251) % 256) as u8)
         .collect();

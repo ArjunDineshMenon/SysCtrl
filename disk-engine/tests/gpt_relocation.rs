@@ -1,3 +1,4 @@
+mod common;
 use std::fs;
 use sysctrl_disk_engine::{
     gpt::{self, crc32},
@@ -12,7 +13,7 @@ fn fixture() -> (tempfile::TempDir, std::path::PathBuf, Vec<u8>, String) {
     fixture_sector(SECTOR)
 }
 fn fixture_sector(sector: usize) -> (tempfile::TempDir, std::path::PathBuf, Vec<u8>, String) {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = common::tempdir().unwrap();
     let path = dir.path().join("gpt.img");
     let total = 16384usize;
     let table_sectors = 16384usize.div_ceil(sector);

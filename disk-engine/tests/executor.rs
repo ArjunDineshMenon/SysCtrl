@@ -1,4 +1,5 @@
 //! State-machine tests use a fake OS backend, not physical/VM validation.
+mod common;
 use sysctrl_disk_engine::{
     durable::Journal,
     job::*,
@@ -71,7 +72,7 @@ fn schedule(approval: &VerifiedJob, journal: &mut Journal) {
 #[test]
 fn existing_job_apis_never_initialize_an_empty_checkpoint() {
     let approval = approval();
-    let directory = tempfile::tempdir().unwrap();
+    let directory = common::tempdir().unwrap();
     let path = directory.path().join("job.journal");
     let journal = Journal::open(&path).unwrap();
     drop(journal);
@@ -150,7 +151,7 @@ impl Backend for Fake {
 }
 #[test]
 fn interrupted_os_change_is_reconciled_without_duplicate_setter() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = common::tempdir().unwrap();
     let mut journal = Journal::open(&dir.path().join("job.journal")).unwrap();
     let approval = approval();
     let mut backend = Fake {
@@ -178,7 +179,7 @@ fn interrupted_os_change_is_reconciled_without_duplicate_setter() {
 }
 #[test]
 fn rejection_requires_explicit_retry_and_never_restores_boot() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = common::tempdir().unwrap();
     let mut journal = Journal::open(&dir.path().join("job.journal")).unwrap();
     let approval = approval();
     let mut backend = Fake {
@@ -197,7 +198,7 @@ fn rejection_requires_explicit_retry_and_never_restores_boot() {
 #[test]
 fn final_and_boot_failures_keep_job_failed_and_cancellation_is_not_rollback() {
     for boot_failure in [false, true] {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = common::tempdir().unwrap();
         let mut journal = Journal::open(&dir.path().join("job.journal")).unwrap();
         let approval = approval();
         let mut backend = Fake {
@@ -217,7 +218,7 @@ fn final_and_boot_failures_keep_job_failed_and_cancellation_is_not_rollback() {
 }
 #[test]
 fn cancellation_before_start_never_calls_backend() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = common::tempdir().unwrap();
     let mut journal = Journal::open(&dir.path().join("job.journal")).unwrap();
     let approval = approval();
     recovery::load_or_initialize(&approval, &mut journal).unwrap();
@@ -235,7 +236,7 @@ fn cancellation_before_start_never_calls_backend() {
 
 #[test]
 fn missing_or_preparing_journal_never_authorizes_writes() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = common::tempdir().unwrap();
     let approval = approval();
     let mut journal = Journal::open(&dir.path().join("job.journal")).unwrap();
     let mut backend = Fake::default();

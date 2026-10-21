@@ -1,3 +1,4 @@
+mod common;
 use sysctrl_disk_engine::{durable::Journal, job::*};
 fn approval() -> RecoveryJob {
     let disk = DiskIdentity {
@@ -71,7 +72,7 @@ fn signatures_bind_job_key_identity_storage_and_every_operation() {
 }
 #[test]
 fn verification_cli_is_read_only_and_rejects_tampered_or_malformed_approvals() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = common::tempdir().unwrap();
     let approved_path = directory.path().join("approved.json");
     let trust_path = directory.path().join("trust.json");
     let (signed, trust) = sign(&approval()).unwrap();
@@ -120,7 +121,7 @@ fn protected_storage_and_partition_types_never_receive_write_permission() {
 }
 #[test]
 fn redundant_recovery_records_survive_one_torn_slot_and_refuse_both() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = common::tempdir().unwrap();
     let path = dir.path().join("state.journal");
     let mut journal = Journal::open(&path).unwrap();
     journal.initialize(&vec![1u32]).unwrap();
