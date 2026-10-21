@@ -69,7 +69,7 @@ if($StorageLab){
 # Quote the SMBIOS product as one argument under Windows process parsing.
 $arguments[$arguments.IndexOf('type=1,manufacturer=QEMU,product=Standard PC')]='"type=1,manufacturer=QEMU,product=Standard PC"'
 $process=Start-Process -FilePath ($qemuRoot+'\qemu-system-x86_64.exe') -ArgumentList $arguments -WindowStyle Hidden -PassThru -RedirectStandardOutput ($outputPath+'\stdout.log') -RedirectStandardError ($outputPath+'\stderr.log')
-$record=[pscustomobject]@{Pid=$process.Id;QmpPort=$QmpPort;VmName=$vmName;Cpu=$Cpu;MemoryMiB=$MemoryMiB;Disk=$disk;DataDisk=$dataDisk;DataLogicalSector=$DataSector;StorageLab=[bool]$StorageLab;Vars=$vars;Iso=$isoPath;StartedUtc=[DateTime]::UtcNow.ToString('o')}
+$record=[pscustomobject]@{Pid=$process.Id;QmpPort=$QmpPort;VmName=$vmName;Cpu=$Cpu;MemoryMiB=$MemoryMiB;Disk=$disk;DataDisk=$dataDisk;DataLogicalSector=$DataSector;StorageLab=[bool]$StorageLab;Vars=$vars;Iso=$isoPath;IsoSha256=(Get-FileHash -LiteralPath $isoPath -Algorithm SHA256).Hash;StartedUtc=[DateTime]::UtcNow.ToString('o')}
 $record|ConvertTo-Json|Set-Content -LiteralPath ($outputPath+'\vm.json')
 if($process.WaitForExit(1000)){
   $detail=Get-Content -LiteralPath ($outputPath+'\stderr.log') -Raw

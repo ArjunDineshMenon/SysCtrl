@@ -27,8 +27,10 @@ $directoryPath=Owned-Path $Directory
 $recordPath=Owned-Path ($directoryPath+'\vm.json');$record=Load-Record $recordPath
 if($record.EvaluationLicenseAccepted-isnot [bool]-or -not $record.EvaluationLicenseAccepted-or $record.VmName-cnotmatch '^SysCtrlWindowsBootLab-[a-f0-9]{32}$'-or $record.MemoryMiB-ne 4096){throw 'Only an authorized 4 GiB installed Windows evaluation lab can resume'}
 $accelerator=if($record.PSObject.Properties.Name-contains 'Accelerator'){$record.Accelerator}else{'tcg'}
-if($accelerator-isnot [string]-or @('tcg','whpx')-cnotcontains $accelerator){throw 'Unsupported recorded VM accelerator'}
-$accelArgument=if($accelerator-ceq 'whpx'){'whpx'}else{'tcg,thread=multi'}
+if($accelerator-isnot [string]-or @('tcg','whpx','whpx-userspace-apic','whpx-compat')-cnotcontains $accelerator){throw 'Unsupported recorded VM accelerator'}
+$accelArgument=switch -CaseSensitive($accelerator){'whpx'{'whpx'} 'whpx-userspace-apic'{'whpx,kernel-irqchip=off'} 'whpx-compat'{'whpx,hyperv=off,kernel-irqchip=off'} default{'tcg,thread=multi'}}
+$cpu=if($record.PSObject.Properties.Name-contains 'Cpu'){$record.Cpu}else{'max'}
+if($cpu-isnot [string]-or @('max','Nehalem')-cnotcontains $cpu){throw 'Unsupported recorded VM CPU'}
 if($record.Pid-isnot [long]-and $record.Pid-isnot [int]){throw 'Invalid recorded process identity'}
 if($record.Pid-le 0-or (Get-Process -Id $record.Pid -ErrorAction SilentlyContinue)){throw 'Recorded lab process is still present; do not resume live images'}
 if($record.QmpPort-lt 1024-or $record.QmpPort-gt 65535){throw 'Invalid local QMP port'}
@@ -59,7 +61,7 @@ $osTask=Get-CimInstance Win32_OperatingSystem
 if([double]$osTask.FreePhysicalMemory/1024-lt 1024-or [double]$osTask.FreeVirtualMemory/1024-lt 5120){throw 'The guest requires 1 GiB initially free physical memory and 5 GiB available virtual memory'}
 if(([IO.DriveInfo]::new([IO.Path]::GetPathRoot($workspaceTask))).AvailableFreeSpace-lt 20GB){throw 'Preserve 20 GiB free workspace storage before resuming recovery tests'}
 if(@([Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()|Where-Object{$_.Port-eq $record.QmpPort}).Count){throw 'Recorded QMP port is already in use'}
-$arguments=@('-name',$record.VmName,'-machine','q35','-accel',$accelArgument,'-cpu','max','-smp','2','-m','4096',
+$arguments=@('-name',$record.VmName,'-machine','q35','-accel',$accelArgument,'-cpu',$cpu,'-smp','2','-m','4096',
  '-drive',('if=pflash,format=raw,readonly=on,file="'+$firmware+'"'),'-drive',('if=pflash,format=raw,file="'+$vars+'"'),
  '-device','ich9-ahci,id=labahci','-drive',('if=none,id=windows,format=qcow2,detect-zeroes=on,file="'+$target+'"'),'-device','ide-hd,drive=windows,bus=labahci.0,serial=SYSCTRL_LAB_WINDOWS',
  '-drive',('if=none,id=journal,format=qcow2,detect-zeroes=on,file="'+$journal+'"'),'-device','ide-hd,drive=journal,bus=labahci.1,serial=SYSCTRL_LAB_JOURNAL',

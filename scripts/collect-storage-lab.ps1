@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$Run,[Parameter(Mandatory=$true)][string]$Output,[Parameter(Mandatory=$true)][string]$Python,[switch]$RequireWorkerResume)
+param([Parameter(Mandatory=$true)][string]$Run,[Parameter(Mandatory=$true)][string]$Output,[Parameter(Mandatory=$true)][string]$Python,[switch]$RequireWorkerResume,[switch]$RequireVmPowerCut)
 $ErrorActionPreference='Stop';Set-StrictMode -Version 3.0
 $workspaceTask=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 function ToolsPath([string]$value){
@@ -24,7 +24,7 @@ foreach($conversion in @(@($record.Disk,'journal.raw'),@($record.DataDisk,'data.
     if($LASTEXITCODE-ne 0){throw 'Closed virtual-disk conversion failed'}
 }
 $results=$outPath+'\results'
-& $seven x ($outPath+'\journal.raw') ('-o'+$results) storage-fixture-complete.json storage-baseline.json storage-transcript.txt 'SysCtrlStorageLab/approved-job.json' 'SysCtrlStorageLab/trust.json' 'SysCtrlStorageLab/storage-report.json' 'SysCtrlStorageLab/filesystem-limit-probe.json' 'SysCtrlStorageLab/job.journal' 'SysCtrlStorageLab/worker-exit-checkpoint.json' -y *> ($outPath+'\extract-journal.log')
+& $seven x ($outPath+'\journal.raw') ('-o'+$results) storage-fixture-complete.json storage-baseline.json storage-transcript.txt storage-vm-resume-transcript.txt 'SysCtrlStorageLab/approved-job.json' 'SysCtrlStorageLab/trust.json' 'SysCtrlStorageLab/storage-report.json' 'SysCtrlStorageLab/filesystem-limit-probe.json' 'SysCtrlStorageLab/job.journal' 'SysCtrlStorageLab/worker-exit-checkpoint.json' 'SysCtrlStorageLab/vm-power-cut-armed.json' -y *> ($outPath+'\extract-journal.log')
 if($LASTEXITCODE-ne 0){throw 'Journal evidence extraction failed'}
 & $seven x ($outPath+'\data.raw') ('-o'+$outPath+'\partitions') '0.Basic data partition.ntfs' -y *> ($outPath+'\extract-partition.log')
 if($LASTEXITCODE-ne 0){throw 'Data partition extraction failed'}
@@ -34,6 +34,7 @@ if($LASTEXITCODE-ne 0){throw 'Independent test-file extraction failed'}
 if($LASTEXITCODE-ne 0){throw 'Extracted approval failed signature verification'}
 $verifyArgs=@(($workspaceTask+'\scripts\verify-storage-lab-evidence.py'),$results,($outPath+'\data.raw'),'--sentinel',($outPath+'\files\sentinel.bin'))
 if($RequireWorkerResume){$verifyArgs+='--require-worker-resume'}
+if($RequireVmPowerCut){$verifyArgs+=@('--require-vm-power-cut','--vm-cut-record',($runPath+'\power-cut.json'),'--vm-record',($runPath+'\vm.json'))}
 & $Python @verifyArgs > ($outPath+'\verification.json')
 if($LASTEXITCODE-ne 0){throw 'Independent image/journal/file verification failed'}
 Get-Content -LiteralPath ($outPath+'\verification.json') -Raw

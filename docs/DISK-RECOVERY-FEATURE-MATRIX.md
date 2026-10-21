@@ -17,6 +17,7 @@ Development branch: `sysctrl/custom-disk-backend`. No candidate installer or web
 | Same-target-disk journal volume | Planned raw checkpoint container/provider | Not implemented | Explicit blocker for these layouts |
 | Separate untouched internal journal disk / optional USB | Signed storage coordinates and preallocated scratch | Data-disk fixture and abrupt worker-exit resumption passed on a separate virtual disk | Full Windows recovery flow pending |
 | Resume a closed installed-Windows test VM | Owned image/chain checks and fixed isolated QEMU launcher | Read-only preflight, refusal cases and actual existing-overlay restart passed | Development harness only |
+| VM power-cut/resume test harness | Durable guest marker, guarded host termination, exact-image restart and independent evidence verification | Syntax/refusal checks and rejection of worker-only evidence as a power-cut claim passed | Actual VM fault execution pending |
 | Storage-driver/Secure Boot/physical interruption behavior | Validation harness preparation | No dedicated physical tests | Release blocked |
 
 The laptop's physical disks and boot configuration remain read-only. Local VM writes are confined to labelled regular-file virtual disks. The earlier missing `WINDIR` child-environment issue was corrected before the passed data-disk fixture. An abrupt worker exit is not a VM power-interruption test. Passing image, data-partition or UI tests does not validate movement of the running Windows installation.

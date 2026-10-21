@@ -1,6 +1,6 @@
 # Boot only a completed, closed SysCtrl evaluation deployment using fresh overlays.
 # No host devices, network, shared folders, or arbitrary QEMU arguments are accepted.
-param([Parameter(Mandatory=$true)][string]$Source,[Parameter(Mandatory=$true)][string]$Output,[int]$QmpPort=4456,[string]$ToolsIso='',[ValidateSet('tcg','whpx')][string]$Accelerator='tcg')
+param([Parameter(Mandatory=$true)][string]$Source,[Parameter(Mandatory=$true)][string]$Output,[int]$QmpPort=4456,[string]$ToolsIso='',[ValidateSet('tcg','whpx','whpx-userspace-apic','whpx-compat')][string]$Accelerator='tcg',[ValidateSet('max','Nehalem')][string]$Cpu='Nehalem')
 $ErrorActionPreference='Stop';Set-StrictMode -Version 3.0
 $workspaceTask=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 function ToolsPath([string]$value){
@@ -48,15 +48,15 @@ foreach($pair in @(@($targetSource,$target),@($journalSource,$journal))){
 }
 Copy-Item -LiteralPath $varsSource -Destination $vars
 $vmName='SysCtrlWindowsBootLab-'+[Guid]::NewGuid().ToString('N')
-$accelArgument=if($Accelerator-eq 'whpx'){'whpx'}else{'tcg,thread=multi'}
-$arguments=@('-name',$vmName,'-machine','q35','-accel',$accelArgument,'-cpu','max','-smp','2','-m','4096',
+$accelArgument=switch($Accelerator){'whpx'{'whpx'} 'whpx-userspace-apic'{'whpx,kernel-irqchip=off'} 'whpx-compat'{'whpx,hyperv=off,kernel-irqchip=off'} default{'tcg,thread=multi'}}
+$arguments=@('-name',$vmName,'-machine','q35','-accel',$accelArgument,'-cpu',$Cpu,'-smp','2','-m','4096',
  '-drive',('if=pflash,format=raw,readonly=on,file="'+$qemuRoot+'\share\edk2-x86_64-code.fd"'),'-drive',('if=pflash,format=raw,file="'+$vars+'"'),
  '-device','ich9-ahci,id=labahci','-drive',('if=none,id=windows,format=qcow2,detect-zeroes=on,file="'+$target+'"'),'-device','ide-hd,drive=windows,bus=labahci.0,serial=SYSCTRL_LAB_WINDOWS',
  '-drive',('if=none,id=journal,format=qcow2,detect-zeroes=on,file="'+$journal+'"'),'-device','ide-hd,drive=journal,bus=labahci.1,serial=SYSCTRL_LAB_JOURNAL',
  '-boot','order=c','-smbios','"type=1,manufacturer=QEMU,product=Standard PC"','-nic','none','-display','none','-vga','std','-qmp',('tcp:127.0.0.1:'+$QmpPort+',server=on,wait=off'))
 if($toolsPath){$arguments+=@('-drive',('if=none,id=tools,format=raw,media=cdrom,readonly=on,file="'+$toolsPath+'"'),'-device','ide-cd,drive=tools,bus=labahci.2')}
 $process=Start-Process -FilePath ($qemuRoot+'\qemu-system-x86_64.exe') -ArgumentList $arguments -WindowStyle Hidden -PassThru -RedirectStandardOutput ($outputPath+'\stdout.log') -RedirectStandardError ($outputPath+'\stderr.log')
-$bootRecord=[pscustomobject]@{Pid=$process.Id;QmpPort=$QmpPort;VmName=$vmName;MemoryMiB=4096;Accelerator=$Accelerator;EvaluationLicenseAccepted=$true;Source=$sourcePath;Target=$target;Journal=$journal;Vars=$vars;ToolsIso=$toolsPath;StartedUtc=[DateTime]::UtcNow.ToString('o')}
+$bootRecord=[pscustomobject]@{Pid=$process.Id;QmpPort=$QmpPort;VmName=$vmName;MemoryMiB=4096;Accelerator=$Accelerator;Cpu=$Cpu;EvaluationLicenseAccepted=$true;Source=$sourcePath;Target=$target;Journal=$journal;Vars=$vars;ToolsIso=$toolsPath;StartedUtc=[DateTime]::UtcNow.ToString('o')}
 $bootRecord|ConvertTo-Json|Set-Content -LiteralPath ($outputPath+'\vm.json')
 if($process.WaitForExit(1000)){throw ('Installed Windows lab exited during startup: '+(Get-Content -LiteralPath ($outputPath+'\stderr.log') -Raw))}
 $bootRecord

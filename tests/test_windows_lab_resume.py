@@ -80,6 +80,10 @@ class ResumeGuards(unittest.TestCase):
         self.record['Accelerator'] = 'whpx,ssd=off'
         self.reject('Unsupported recorded VM accelerator')
 
+    def test_refuses_cpu_options_in_record(self):
+        self.record['Cpu'] = 'Nehalem,host-phys-bits=on'
+        self.reject('Unsupported recorded VM CPU')
+
     def test_refuses_outside_or_qemu_option_paths(self):
         self.record['Target'] = str(ROOT / 'outside.qcow2')
         self.reject('inside workspace .tools')

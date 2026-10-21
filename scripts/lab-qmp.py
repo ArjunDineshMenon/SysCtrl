@@ -25,8 +25,8 @@ def text_keys(value):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('directory')
-    parser.add_argument('command', choices=['status', 'screenshot', 'powerdown', 'quit', 'key', 'text'])
-    chords = {'ret': ['ret'], 'esc': ['esc'], 'spc': ['spc'], 'tab': ['tab'], 'win-r': ['meta_l', 'r'], 'alt-f4': ['alt', 'f4'], 'setup-shell': ['shift', 'f10']}
+    parser.add_argument('command', choices=['status', 'screenshot', 'diagnostics', 'powerdown', 'quit', 'key', 'text'])
+    chords = {'ret': ['ret'], 'esc': ['esc'], 'spc': ['spc'], 'tab': ['tab'], 'win-r': ['meta_l', 'r'], 'alt-f4': ['alt', 'f4'], 'setup-shell': ['shift', 'f10'], 'break-script': ['ctrl', 'c']}
     parser.add_argument('--key', choices=chords)
     parser.add_argument('--text')
     args = parser.parse_args()
@@ -57,7 +57,16 @@ def main():
         request('qmp_capabilities')
         if request('query-name').get('name') != record['VmName']:
             raise SystemExit('QMP endpoint does not match this recorded lab VM')
-        if args.command == 'screenshot':
+        if args.command == 'diagnostics':
+            result = {
+                'status': request('query-status'),
+                'cpus': request('query-cpus-fast'),
+                'blocks': request('query-block'),
+                'registers': request('human-monitor-command', {'command-line': 'info registers'}),
+            }
+            (directory / 'diagnostics.json').write_text(json.dumps(result, indent=2), encoding='utf-8')
+            print(json.dumps(result, indent=2))
+        elif args.command == 'screenshot':
             target = directory / 'screen.ppm'
             request('screendump', {'filename': str(target)})
             from PIL import Image

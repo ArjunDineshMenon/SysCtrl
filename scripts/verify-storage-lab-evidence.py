@@ -4,6 +4,7 @@ This verifies GPT/NTFS boot geometry and durable results, not Windows bootabilit
 or NTFS's complete allocation structures. Never accepts a physical device path.
 """
 import argparse
+from datetime import datetime
 import hashlib
 import json
 import pathlib
@@ -23,6 +24,9 @@ def main():
     parser.add_argument("image", help="Closed raw data-disk copy in .tools")
     parser.add_argument("--sentinel", help="Independently extracted sentinel.bin")
     parser.add_argument("--require-worker-resume", action="store_true", help="Require the deliberate process-exit/resume fixture")
+    parser.add_argument("--require-vm-power-cut", action="store_true", help="Require an independently recorded QEMU termination and restart")
+    parser.add_argument("--vm-cut-record", help="Host power-cut record from the owned VM directory")
+    parser.add_argument("--vm-record", help="Updated host VM record after resumption")
     args = parser.parse_args()
     tools = pathlib.Path(__file__).resolve().parent.parent / ".tools"
 
@@ -38,7 +42,9 @@ def main():
     require(marker.get("windows_boot_verified") is False, "Storage evidence cannot claim Windows boot verification")
     report = json.loads((root / "SysCtrlStorageLab/storage-report.json").read_text(encoding="utf-8"))
     require(report.get("storage_verified") is True and report.get("windows_boot_verified") is False, "Report and storage-only completion marker disagree")
-    require(report["disk"]["serial"] == "SYSCTRL_LAB_DATA" and report["disk"]["size"] == 8 * 1024**3 and report["disk"]["logical_sector"] in (512, 4096), "Unexpected fixture identity")
+    serial, sector = report["disk"]["serial"], report["disk"]["logical_sector"]
+    serial_matches = serial == "SYSCTRL_LAB_DATA" or (sector == 4096 and serial == "SYSCTRL_LAB_DATA    _00000001.")
+    require(serial_matches and report["disk"]["size"] == 8 * 1024**3 and sector in (512, 4096), "Unexpected fixture identity")
     results = report["operations"]
     require(len(results) == 6 and all(r["index"] == i and r["verified"] is True for i, r in enumerate(results)), "All six operation readbacks are required")
     baseline = json.loads((root / "storage-baseline.json").read_text(encoding="utf-8-sig"))
@@ -66,6 +72,27 @@ def main():
     for _, state in records:
         require(state["job_id"] == trust["job_id"] and state["job_digest"] == trust["job_digest"], "Journal belongs to a different approval; independently verify its signature with verify-job")
         require(state["state"] == "awaiting_windows_verification" and state["operation_index"] == 6 and state["results"] == results and state["active_move"] is None and state["active_create"] is None, "Final redundant storage checkpoints disagree")
+
+    # A worker exit or a guest-written marker alone cannot establish a VM cut.
+    vm_cut_verified = False
+    if args.require_vm_power_cut or args.vm_cut_record or args.vm_record or marker.get("vm_restart_resumed"):
+        require(args.vm_cut_record and args.vm_record, "Independent host power-cut and resumed VM records are required")
+        require(resumed is True and marker.get("vm_restart_resumed") is True, "The fixture did not resume across a VM restart")
+        cut_path, vm_path = local(args.vm_cut_record), local(args.vm_record)
+        require(cut_path.parent == vm_path.parent, "Host cut and resume records belong to different runs")
+        cut = json.loads(cut_path.read_text(encoding="utf-8-sig"))
+        vm = json.loads(vm_path.read_text(encoding="utf-8-sig"))
+        require(cut["kind"] == "abrupt_host_termination" and cut["scope"] == "disposable-storage-vm" and cut["terminated"] is True and cut["observed_checkpoint"] == "READY_FOR_VM_POWER_CUT", "An actual owned-VM termination was not recorded")
+        require(vm["StorageLab"] is True and vm["VmName"] == cut["vm_name"] and vm["PreviousPid"] == cut["pid"] and vm["Pid"] != cut["pid"] and vm["DataLogicalSector"] == sector, "Resumed VM identity differs from the terminated fixture")
+        require(local(vm["DataDisk"]) == local(cut["target"]) and local(vm["Disk"]) == local(cut["journal"]), "The VM did not resume its original target and journal images")
+        require(datetime.fromisoformat(vm["ResumedUtc"]) > datetime.fromisoformat(cut["terminated_utc"]) >= datetime.fromisoformat(cut["requested_utc"]), "Host power-cut and restart timestamps disagree")
+        screenshot = local(cut_path.parent / "power-cut-screen.png")
+        require(hashlib.sha256(screenshot.read_bytes()).hexdigest().upper() == cut["screenshot_sha256"], "Power-cut checkpoint screenshot changed")
+        armed = json.loads((root / "SysCtrlStorageLab/vm-power-cut-armed.json").read_text(encoding="utf-8"))
+        checkpoint = (root / "SysCtrlStorageLab/worker-exit-checkpoint.json").read_bytes()
+        require(armed["kind"] == "vm_power_cut_armed" and armed["job_digest"] == trust["job_digest"] and armed["checkpoint_sha256"] == hashlib.sha256(checkpoint).hexdigest().upper(), "The resumed guest checkpoint is not bound to this approval")
+        require((root / "storage-vm-resume-transcript.txt").is_file(), "Post-restart verification transcript is missing")
+        vm_cut_verified = True
 
     sector = report["disk"]["logical_sector"]
     require(image.stat().st_size == report["disk"]["size"], "Raw image length mismatch")
@@ -124,7 +151,7 @@ def main():
     if args.sentinel:
         sentinel_verified = hashlib.sha256(local(args.sentinel).read_bytes()).hexdigest().upper() == baseline["hash"]
         require(sentinel_verified, "Independent extracted file hash differs from baseline")
-    print(json.dumps({"six_operation_readbacks": True, "redundant_journal_verified": True, "gpt_copies_verified": True, "ntfs_boot_geometry_verified": True, "partition_identity_preserved": True, "independent_file_hash_verified": sentinel_verified, "guest_acl_and_stream_checks": True, "abrupt_worker_exit_resumed": resumed, "vm_power_interruption_verified": False, "windows_boot_verified": False, "physical_hardware_verified": False, "partitions": partitions}, indent=2))
+    print(json.dumps({"six_operation_readbacks": True, "redundant_journal_verified": True, "gpt_copies_verified": True, "ntfs_boot_geometry_verified": True, "partition_identity_preserved": True, "independent_file_hash_verified": sentinel_verified, "guest_acl_and_stream_checks": True, "abrupt_worker_exit_resumed": resumed, "vm_power_interruption_verified": vm_cut_verified, "windows_boot_verified": False, "physical_hardware_verified": False, "partitions": partitions}, indent=2))
 
 
 if __name__ == "__main__":

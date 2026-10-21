@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$ServicedWim,[string]$Output='.tools/recovery-probe-media',[ValidateSet('probe','deploy','storage','storage-interrupted')][string]$Mode='probe')
+param([Parameter(Mandatory=$true)][string]$ServicedWim,[string]$Output='.tools/recovery-probe-media',[ValidateSet('probe','deploy','storage','storage-interrupted','storage-vm-power-cut')][string]$Mode='probe')
 $ErrorActionPreference='Stop';Set-StrictMode -Version 3.0
 $workspaceTask=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 function Inside-Tools([string]$path){$p=[IO.Path]::GetFullPath((Join-Path $workspaceTask $path));if(-not $p.StartsWith($workspaceTask+'\.tools\',[StringComparison]::OrdinalIgnoreCase)){throw 'Recovery lab artifacts must remain in workspace .tools'};return $p}
@@ -19,13 +19,18 @@ if($Mode-eq 'deploy'){
   Copy-Item -LiteralPath ($workspaceTask+'\tests\recovery\deploy-windows.cmd') -Destination ($outputPath+'\startnet.cmd') -Force
   Copy-Item -LiteralPath ($workspaceTask+'\tests\recovery\deploy-windows.ps1'),($workspaceTask+'\tests\recovery\audit-unattend.xml') -Destination ($outputPath+'\SysCtrl')
 }
-if($Mode-in @('storage','storage-interrupted')){
+if($Mode-in @('storage','storage-interrupted','storage-vm-power-cut')){
   Copy-Item -LiteralPath ($workspaceTask+'\tests\recovery\storage-startnet.cmd') -Destination ($outputPath+'\startnet.cmd') -Force
   Copy-Item -LiteralPath ($workspaceTask+'\tests\recovery\storage.ps1'),($workspaceTask+'\disk-engine\target\release\sysctrl-storage-lab.exe') -Destination ($outputPath+'\SysCtrl')
   Move-Item -LiteralPath ($outputPath+'\SysCtrl\sysctrl-storage-lab.exe') -Destination ($outputPath+'\SysCtrl\storage-lab.exe')
   if($Mode-eq 'storage-interrupted'){
     $startup=Get-Content -LiteralPath ($outputPath+'\startnet.cmd') -Raw
     $startup=$startup.Replace('-File X:\Windows\System32\SysCtrl\storage.ps1','-File X:\Windows\System32\SysCtrl\storage.ps1 -InterruptWorker')
+    [IO.File]::WriteAllText(($outputPath+'\startnet.cmd'),$startup,[Text.ASCIIEncoding]::new())
+  }
+  if($Mode-eq 'storage-vm-power-cut'){
+    $startup=Get-Content -LiteralPath ($outputPath+'\startnet.cmd') -Raw
+    $startup=$startup.Replace('-File X:\Windows\System32\SysCtrl\storage.ps1','-File X:\Windows\System32\SysCtrl\storage.ps1 -VmPowerCut')
     [IO.File]::WriteAllText(($outputPath+'\startnet.cmd'),$startup,[Text.ASCIIEncoding]::new())
   }
 }

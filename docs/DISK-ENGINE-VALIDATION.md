@@ -92,6 +92,34 @@ Tuning navigation and new-write endpoints are removed. Reviewed restoration of p
 
 On 2026-10-21, seven automated refusal cases and three QMP encoding cases passed. A read-only preflight of the closed existing fixture passed; the fixture was then resumed and rejecting a second live resume was verified. This restores test progress after the host stopped; it does not establish recovery execution or Windows bootability. The previous matrix's stale data-partition validation rows have been corrected to match the recorded 512-byte NTFS results above.
 
+The resumed first-boot image subsequently reported an interrupted Windows Setup. Its Panther logs were copied to the untouched guest journal, then extracted after the guest stopped into `.tools/windows-failed-setup-evidence-v1`. They show initial setup/package registration on October 14 without a completion record. The failed overlays are retained. Fresh overlays from the closed original deployment are now completing setup; no setup-completion registry bypass was applied.
+
+The installed-Windows launcher now records its CPU and optional accelerator. TCG remains the default, using the same Nehalem model as the existing WinPE fixture; old records retain their original `max` model when resumed. Exploratory WHPX modes did not reach a usable Windows desktop during observation. A firmware-only probe reached the UEFI shell with the userspace interrupt controller; that is not Windows validation. QMP diagnostics retain only fixed read-only status, CPU, block and register queries. No host virtualization/security setting was changed. [QEMU's WHPX reference](https://www.qemu.org/docs/master/system/whpx.html) describes the backend and its diagnostic interrupt-controller option.
+
+The first booted 4096-byte-sector NVMe fixture stopped before initialization because StorNVMe reports the controller serial with four padding spaces and namespace suffix: `SYSCTRL_LAB_DATA    _00000001.`. The fixture accepts exactly that observed namespace-1 form on 4096-byte media, as well as the original controller form. It still checks QEMU/recovery context, size, sector size, blank boundaries and signed identities; prefix matches or other namespace IDs are refused. Targeted guard tests and static worker compilation passed; the fresh real-NTFS rerun is pending. This is a fixture identity correction, not general physical-write enablement.
+
+### VM power-interruption fixture (implementation; execution pending)
+
+The `storage-vm-power-cut` media mode runs the existing abrupt-worker-exit injection, flushes a job-bound checkpoint marker and pauses at `READY_FOR_VM_POWER_CUT`. `cut-storage-lab-power.ps1` checks the owned QEMU executable, exact QMP VM identity, block-file whitelist and CPU-thread process ownership before abruptly terminating that process. It retains a screenshot and separate requested/completed host records. It refuses unrelated live processes. This specific fault boundary is after 16 MiB of verified copying and worker exit; it does not simulate a cut in the middle of a filesystem service call or an unflushed destination write.
+
+`resume-storage-lab.ps1` restarts only those same closed regular-file images and the pinned ISO, without creating a disk. In the guest, the power-cut mode recognizes an existing GPT fixture only with the job-bound marker and existing signed job/checkpoints; it never initializes or pre-mounts the unfinished target. The native worker revalidates the approval and resumes. A restart marker alone is insufficient for a passing report: `collect-storage-lab.ps1 -RequireVmPowerCut` also verifies the independent host cut/resume records, screenshot, journal generations, final GPT/NTFS geometry, file hash, ACL and stream evidence. Existing worker-only evidence still verifies as worker-only and is explicitly rejected as proof of VM power interruption.
+
+Eighteen local Python guard/encoding checks and PowerShell syntax checks passed. The disk-engine suite passed 45 tests with all features and Clippy passed. Actual VM power-cut execution, Windows-volume movement, app UI acceptance and physical validation remain outstanding. The macOS test fixtures now resolve the temporary directory's physical Unix parent before creating images; production symlink refusal remains unchanged.
+
+```text
+powershell -File scripts/build-serviced-probe-media.ps1 -ServicedWim SERVICED_WIM -Output FRESH_MEDIA -Mode storage-vm-power-cut
+powershell -File scripts/start-recovery-lab.ps1 -Iso MEDIA_ISO -Output FRESH_RUN -ExistingDisk CLOSED_4GIB_TOOLS_BASE -StorageLab -QmpPort 4458
+python scripts/lab-qmp.py RUN screenshot
+# Visually verify READY_FOR_VM_POWER_CUT before the deliberate disposable-VM cut.
+powershell -File scripts/cut-storage-lab-power.ps1 -Directory RUN -Python PYTHON_EXE -ObservedCheckpoint READY_FOR_VM_POWER_CUT
+powershell -File scripts/resume-storage-lab.ps1 -Directory RUN -ValidateOnly
+powershell -File scripts/resume-storage-lab.ps1 -Directory RUN
+# Collect only after the resumed guest completes and stops.
+powershell -File scripts/collect-storage-lab.ps1 -Run RUN -Output FRESH_EVIDENCE -Python PYTHON_EXE -RequireVmPowerCut
+```
+
+CI fixes also retain the original checks: Rust formatting was corrected; the legacy memory-offset restoration variant is compiled only for its supported backends/tests; and image tests use physical temporary paths on macOS. CI now includes the optional recovery-lab features and harmless Windows launcher refusal tests. No failing safety test was disabled. Cross-platform CI results for the latest revision are still pending.
+
 ```text
 python -m unittest discover -s tests -p test_windows_lab_resume.py -v
 cargo test --manifest-path disk-engine/Cargo.toml
