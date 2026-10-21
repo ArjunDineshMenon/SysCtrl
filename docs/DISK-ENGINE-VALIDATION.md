@@ -86,7 +86,14 @@ Tuning navigation and new-write endpoints are removed. Reviewed restoration of p
 
 ## Reproduce
 
+### Resuming the existing Windows fixture
+
+`scripts/resume-installed-windows-lab.ps1 -Directory .tools/windows-first-boot-v1 -ValidateOnly` checks a closed, previously authorized evaluation VM without creating files or launching QEMU. Omit `-ValidateOnly` to resume the existing overlays with their UEFI state. It refuses live processes, changed image locations, reparse paths, wrong sizes/backing chains, corrupt/dirty images and occupied QMP ports. Network, host devices and shared folders remain absent. Original VM records and new stdout/stderr logs are retained per resume; the current record is atomically replaced, and a recording failure stops only the QEMU process that invocation created.
+
+On 2026-10-21, seven automated refusal cases and three QMP encoding cases passed. A read-only preflight of the closed existing fixture passed; the fixture was then resumed and rejecting a second live resume was verified. This restores test progress after the host stopped; it does not establish recovery execution or Windows bootability. The previous matrix's stale data-partition validation rows have been corrected to match the recorded 512-byte NTFS results above.
+
 ```text
+python -m unittest discover -s tests -p test_windows_lab_resume.py -v
 cargo test --manifest-path disk-engine/Cargo.toml
 cargo test --manifest-path src-tauri/Cargo.toml --bin sysctrl
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
