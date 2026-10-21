@@ -45,9 +45,12 @@ jobs:
           cargo test --manifest-path src-tauri/Cargo.toml --locked -- --ignored --exact disk_manager::vhd_tests::disposable_vhd_exercises_real_storage_operations --nocapture
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - run: cargo fmt --manifest-path disk-engine/Cargo.toml --check
-      - run: cargo clippy --manifest-path disk-engine/Cargo.toml --all-targets --locked -- -D warnings
-      - run: cargo test --manifest-path disk-engine/Cargo.toml --locked
+      - run: cargo clippy --manifest-path disk-engine/Cargo.toml --all-targets --all-features --locked -- -D warnings
+      - run: cargo test --manifest-path disk-engine/Cargo.toml --all-features --locked
       - run: cargo test --manifest-path sysctl-helper/Cargo.toml --locked
+      - name: Validate Windows lab launcher guards without launching a VM
+        if: runner.os == 'Windows'
+        run: python -m unittest discover -s tests -p "test_*.py" -v
   browser:
     runs-on: ubuntu-24.04
     steps:

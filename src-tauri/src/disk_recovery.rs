@@ -228,8 +228,8 @@ fn status(
         &std::path::Path::new(&record.root).join("job.journal"),
     )
     .map_err(error)?;
-    let state = sysctrl_disk_engine::recovery::load_existing(&approval, &mut journal)
-        .map_err(error)?;
+    let state =
+        sysctrl_disk_engine::recovery::load_existing(&approval, &mut journal).map_err(error)?;
     Ok((approval, state))
 }
 #[tauri::command]
