@@ -111,7 +111,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if !target.qemu
         || !target.recovery
         || target.disk.size != 8 * 1024_u64.pow(3)
-        || target.disk.serial.as_deref() != Some("SYSCTRL_LAB_DATA")
+        || !target.disk.serial.as_deref().is_some_and(|serial| {
+            windows_device::storage_lab_serial_matches(serial, target.disk.logical_sector)
+        })
         || !matches!(target.disk.logical_sector, 512 | 4096)
         || (args[0] != "resume" && (target.offline || target.read_only))
         || storage.disk.serial.as_deref() != Some("SYSCTRL_LAB_SCRATCH")

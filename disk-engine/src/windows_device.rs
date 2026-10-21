@@ -1,5 +1,18 @@
 //! Raw access is restricted to a signed job running in a disposable QEMU WinPE.
 //! No production physical-write capability is compiled into this provider.
+/// Fixed serial forms observed for the explicitly labelled disposable fixture.
+/// StorNVMe appends namespace 1 to QEMU's space-padded controller serial.
+#[cfg(feature = "recovery-lab")]
+pub fn storage_lab_serial_matches(serial: &str, logical_sector: u32) -> bool {
+    match logical_sector {
+        512 => serial == "SYSCTRL_LAB_DATA",
+        4096 => matches!(
+            serial,
+            "SYSCTRL_LAB_DATA" | "SYSCTRL_LAB_DATA    _00000001."
+        ),
+        _ => false,
+    }
+}
 #[cfg(windows)]
 mod native {
     use crate::{
@@ -302,14 +315,20 @@ mod native {
                 .position(|b| *b == 0)
                 .unwrap_or(serial_bytes.len())],
         );
-        if serial.trim() != expected_serial {
+        let logical_sector = u32::from_le_bytes(geometry[20..24].try_into().unwrap());
+        let serial_matches = serial.trim() == expected_serial;
+        #[cfg(feature = "recovery-lab")]
+        let serial_matches = serial_matches
+            || (expected_serial == "SYSCTRL_LAB_DATA"
+                && expected_size == 8 * 1024 * 1024 * 1024
+                && super::storage_lab_serial_matches(serial.trim(), logical_sector));
+        if !serial_matches {
             return Err(bad(
                 "Bootstrap must use the explicitly labelled disposable scratch image",
             ));
         }
         // A 512-byte read is invalid on a 4096-byte logical-sector device.
         // The entire first MiB is aligned for either supported sector size.
-        let logical_sector = u32::from_le_bytes(geometry[20..24].try_into().unwrap());
         if !matches!(logical_sector, 512 | 4096) {
             return Err(bad("Unsupported virtual-disk logical sector size"));
         }
