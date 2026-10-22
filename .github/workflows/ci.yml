@@ -1,10 +1,13 @@
 name: Desktop checks
 on:
   push:
-    branches: [main, sysctrl/custom-disk-backend]
+    branches: [main]
   pull_request:
 permissions:
   contents: read
+concurrency:
+  group: desktop-checks-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
   app:
     strategy:

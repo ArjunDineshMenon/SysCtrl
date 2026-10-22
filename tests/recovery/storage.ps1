@@ -1,6 +1,14 @@
 # Executed only in the explicitly labelled, newly created disposable QEMU VM.
 param([switch]$InterruptWorker,[switch]$VmPowerCut)
 $ErrorActionPreference='Stop';Set-StrictMode -Version 3.0
+function Read-FixtureStreamBaseline($value){
+    if($value-is [string]){return [string]$value}
+    # Older Windows PowerShell ConvertTo-Json serialized Get-Content's extended
+    # string as {value, PSPath, ...}. Read its string value without modifying the
+    # saved baseline or coercing an arbitrary object into a successful match.
+    if($null-ne $value){$legacy=$value.PSObject.Properties['value'];if($null-ne $legacy-and $legacy.Value-is [string]){return [string]$legacy.Value}}
+    throw 'The saved alternate-stream baseline has no string content'
+}
 if($InterruptWorker-and $VmPowerCut){throw 'Choose a worker-exit fixture or a VM power-cut fixture, not both'}
 $context=& 'X:\Windows\System32\SysCtrl\worker.exe' probe-qemu-context
 if($LASTEXITCODE-ne 0){throw 'Storage fixture requires its guarded QEMU recovery environment'}
@@ -40,6 +48,7 @@ try {
     $checkpointHash=(Get-FileHash -LiteralPath ($root+'worker-exit-checkpoint.json') -Algorithm SHA256).Hash
     if($armed.kind-cne 'vm_power_cut_armed'-or $armed.job_digest-cne $trust.job_digest-or $armed.checkpoint_sha256-cne $checkpointHash){throw 'Power-cut checkpoint evidence is absent or belongs to another approval'}
     $before=Get-Content -LiteralPath ($evidence+'storage-baseline.json') -Raw|ConvertFrom-Json
+    $before.stream=Read-FixtureStreamBaseline $before.stream
     $fixtureMode='resume'
   }else{
     Write-Output 'Initializing only the blank labelled 8 GiB data fixture.'
@@ -55,7 +64,7 @@ try {
     $bytes=[Text.Encoding]::UTF8.GetBytes("SysCtrl fixture header`n"+('SysCtrl 0123456789abcdef'+"`n")*50000+"SysCtrl fixture tail`n")
     [IO.File]::WriteAllBytes('T:\sentinel.bin',$bytes)
     Set-Content -LiteralPath 'T:\sentinel.bin' -Stream sysctrl-test-stream -Value 'SysCtrl NTFS alternate stream' -NoNewline -Encoding UTF8
-    $before=@{hash=(Get-FileHash -LiteralPath 'T:\sentinel.bin' -Algorithm SHA256).Hash;acl=(Get-Acl -LiteralPath 'T:\sentinel.bin').Sddl;stream=(Get-Content -LiteralPath 'T:\sentinel.bin' -Stream sysctrl-test-stream -Raw);partition_guid=([Guid]$p.Guid).ToString('D')}
+    $before=@{hash=(Get-FileHash -LiteralPath 'T:\sentinel.bin' -Algorithm SHA256).Hash;acl=(Get-Acl -LiteralPath 'T:\sentinel.bin').Sddl;stream=[string](Read-FixtureStreamBaseline (Get-Content -LiteralPath 'T:\sentinel.bin' -Stream sysctrl-test-stream -Raw));partition_guid=([Guid]$p.Guid).ToString('D')}
     [IO.File]::WriteAllText($evidence+'storage-baseline.json',($before|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
     $fixtureMode='run';if($InterruptWorker-or $VmPowerCut){$fixtureMode='run-crash-copy'}
   }

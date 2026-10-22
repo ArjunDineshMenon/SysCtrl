@@ -71,6 +71,20 @@ CI run `39709037184` exposed a confirmation race: preparation briefly rendered t
 
 Nineteen repeated recovery cases passed under the development server; the first case timed out during cold page loading before reaching recovery. Browser acceptance now builds and serves the production bundle on an isolated strict port, avoiding development transforms inside the first test and accidental reuse of an existing developer server. All 36 browser cases then passed, including confirmation, expiry, cancellation, scheduling/preparation failures, drafts and accessibility. The production UI build passed. These tests mock native IPC and do not validate Windows disk writes.
 
+### Recorded VM cut and baseline serialization correction
+
+On 2026-10-22, the `.tools/storage-vm-powercut-run-v1` guest reached its flushed `READY_FOR_VM_POWER_CUT` marker during the first overlapping move. The guarded host harness retained a screenshot, verified QMP/block/thread ownership and abruptly terminated QEMU PID 10908 at `02:19:01Z`. The same unchanged images/UEFI state and pinned ISO passed closed-image preflight and restarted as PID 7552 at `02:19:13Z`. This establishes an actual VM termination/restart, not completed engine resumption or a passing final file check.
+
+During that run, an independent Windows PowerShell check found that older fixture baselines serialized `Get-Content`'s extended string as a JSON object containing `value` and provider metadata. After a VM restart, comparing that object to an actual alternate-stream string always fails. New baselines explicitly store plain string content; a pure decoder also reads the legacy string-valued `value` property and refuses malformed values. A regression test reproduces the real Windows PowerShell JSON round trip without executing the storage fixture. The baseline file is not rewritten and content comparisons remain exact. The already booted v1 ISO is unchanged; its final result must be retained and assessed separately from a fresh corrected-media rerun. No completed VM-cut claim is made yet.
+
+All 26 Python checks passed after the baseline correction, and corrected `storage-vm-powercut-media-v2` passed local WIM integrity verification. It has not yet completed a fresh VM test.
+
+### External CI account block
+
+GitHub run `39711274375` at `4e21c73` refused to start all four jobs, with empty step lists and this annotation: "The job was not started because recent account payments have failed or your spending limit needs to be increased." This is separate from the browser confirmation defect fixed locally. Account billing/spending settings were not changed; the latest revision cannot be described as CI-passing until hosted jobs can run again.
+
+Desktop checks now run once for each feature PR update, rather than on both its push and PR events; `main` pushes remain checked. Per-PR/ref concurrency cancels superseded runs. No validation job was removed, and the private repository remains private. These changes reduce duplicate future usage but cannot resolve GitHub's account billing restriction.
+
 ## Real NTFS storage fixture
 
 The `recovery-lab` Cargo feature adds a separate `sysctrl-storage-lab` executable; normal app builds exclude it. It accepts only the explicitly labelled disposable QEMU 8 GiB data disk and a separate 4 GiB tools/journal disk. It signs a fixed six-operation job, reserves scratch and uses the same native storage executor as production. Its wrapper omits Windows boot operations and records `windows_boot_verified: false`; a passing storage fixture cannot authorize a production release.
