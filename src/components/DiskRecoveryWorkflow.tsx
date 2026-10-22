@@ -16,6 +16,14 @@ export default function DiskRecoveryWorkflow({ inventory, plan, onPrepared, onLo
   const [backupAcknowledged, setBackupAcknowledged] = useState(false);
   const [confirmation, setConfirmation] = useState('');
   const [now, setNow] = useState(Date.now);
+  const reviewIdentity = plan ? `${plan.plan_id}:${plan.expires_at_ms}` : null;
+  const [previousReview, setPreviousReview] = useState(reviewIdentity);
+  if (previousReview !== reviewIdentity) {
+    // Reset before committing the new review's controls. A passive effect can
+    // expose the preparation acknowledgement as checked, then erase a click.
+    // Keep durable job status mounted while invalidating only user approval.
+    setPreviousReview(reviewIdentity); setConfirmation(''); setBackupAcknowledged(false);
+  }
   const executing = !!job && activeStates.has(job.state);
   const locked = busy || executing || job?.state === 'prepared';
   useEffect(() => { onLocked(locked); }, [locked, onLocked]);
@@ -36,7 +44,6 @@ export default function DiskRecoveryWorkflow({ inventory, plan, onPrepared, onLo
     return () => { active = false; clearInterval(timer); };
   }, [executing]);
   useEffect(() => {
-    setConfirmation(''); setBackupAcknowledged(false);
     if (!plan?.expires_at_ms) return;
     setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 1000);

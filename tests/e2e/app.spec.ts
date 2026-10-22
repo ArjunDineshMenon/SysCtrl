@@ -515,6 +515,11 @@ async function prepareRecoveryUi(page: Page, options: { preparationFailure?: boo
   await page.getByRole('checkbox', { name: /I understand that interruption/ }).check();
   await page.getByRole('button', { name: 'Prepare recovery environment' }).click();
   await expect(page.getByRole('heading', { name: options.preparationFailure ? 'Recovery job: preparing' : 'Recovery job: prepared' })).toBeVisible();
+  if (!options.preparationFailure) {
+    // Preparation and scheduling approve different immutable reviews. The new
+    // review must require a fresh acknowledgement before accepting confirmation.
+    await expect(page.getByRole('checkbox', { name: /I understand that interruption/ })).not.toBeChecked();
+  }
   return panel;
 }
 test('recovery scheduling uses the prepared immutable review and exact confirmation', async ({ page }) => {

@@ -65,6 +65,12 @@ Three audit configuration/refusal tests passed, PowerShell syntax checks passed,
 
 The earlier `windows-first-boot-v5` setup failed after interruption, before a usable installed desktop. Its 13 Panther files were copied to the untouched guest journal and independently extracted into `.tools/windows-failed-setup-evidence-v5` after a guest-requested shutdown. The accelerated `windows-first-boot-v6` experiment did not reach a usable desktop during observation; its diagnostics and overlays are preserved. TCG remains the active development path, and no host virtualization setting was changed.
 
+### Recovery confirmation and browser CI
+
+CI run `39709037184` exposed a confirmation race: preparation briefly rendered the old checked backup acknowledgement under the new prepared review, then a passive effect cleared it after the next interaction. Approval inputs now reset synchronously when review identity/expiry changes, preserving the mounted durable job state. The browser helper explicitly checks that the prepared review starts unacknowledged. Exact text, expiry and fresh backup acknowledgement remain required.
+
+Nineteen repeated recovery cases passed under the development server; the first case timed out during cold page loading before reaching recovery. Browser acceptance now builds and serves the production bundle on an isolated strict port, avoiding development transforms inside the first test and accidental reuse of an existing developer server. All 36 browser cases then passed, including confirmation, expiry, cancellation, scheduling/preparation failures, drafts and accessibility. The production UI build passed. These tests mock native IPC and do not validate Windows disk writes.
+
 ## Real NTFS storage fixture
 
 The `recovery-lab` Cargo feature adds a separate `sysctrl-storage-lab` executable; normal app builds exclude it. It accepts only the explicitly labelled disposable QEMU 8 GiB data disk and a separate 4 GiB tools/journal disk. It signs a fixed six-operation job, reserves scratch and uses the same native storage executor as production. Its wrapper omits Windows boot operations and records `windows_boot_verified: false`; a passing storage fixture cannot authorize a production release.
