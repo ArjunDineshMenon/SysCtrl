@@ -85,6 +85,12 @@ GitHub run `39711274375` at `4e21c73` refused to start all four jobs, with empty
 
 Desktop checks now run once for each feature PR update, rather than on both its push and PR events; `main` pushes remain checked. Per-PR/ref concurrency cancels superseded runs. No validation job was removed, and the private repository remains private. These changes reduce duplicate future usage but cannot resolve GitHub's account billing restriction.
 
+### One-shot deployment handoff
+
+`scripts/queue-installed-windows-lab.ps1` can wait for an owned evaluation deployment to stop and invoke the existing closed-image first-boot launcher once. It binds the deployment VM/process identity and tools ISO hash, refuses existing output/duplicate queues and persists its waiting/failed/started state. It never kills a VM, retries an installation or repairs an image. A four-hour wait limit stops only the coordinator. The first-boot launcher still independently requires a genuine deployment-complete marker, closed regular-file backing chains, a fresh output and resource headroom before creating overlays.
+
+The rejection test for absent licence acceptance, an unrelated live PID and existing output passed. A read-only preflight passed against `.tools/windows-auto-deployment-v1` and `.tools/windows-lab-tools-v2/windows-lab-tools.iso`; the queued destination is `.tools/windows-auto-first-boot-v1`. The handoff's actual execution and subsequent Windows recovery round trip remain unverified. Inspect the source's `first-boot-queue.json` and `first-boot-launch.log` before attempting another handoff.
+
 ## Real NTFS storage fixture
 
 The `recovery-lab` Cargo feature adds a separate `sysctrl-storage-lab` executable; normal app builds exclude it. It accepts only the explicitly labelled disposable QEMU 8 GiB data disk and a separate 4 GiB tools/journal disk. It signs a fixed six-operation job, reserves scratch and uses the same native storage executor as production. Its wrapper omits Windows boot operations and records `windows_boot_verified: false`; a passing storage fixture cannot authorize a production release.
