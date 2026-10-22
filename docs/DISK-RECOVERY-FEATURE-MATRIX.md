@@ -5,11 +5,11 @@ Development branch: `sysctrl/custom-disk-backend`. No candidate installer or web
 | Capability | Implemented code | Validation completed | Release status |
 |---|---|---|---|
 | Directional overlapping moves, chunk manifests, source scratch | Rust file/device provider | Generated image copying and interruption tests | Image tool only |
-| GPT relocation/creation and NTFS boot-record changes | Native transaction engine | Generated 512/4096-byte-sector fixtures; one six-operation 512-byte NTFS data-disk batch | Windows-volume relocation remains unverified |
+| GPT relocation/creation and NTFS boot-record changes | Native transaction engine | Generated images and six-operation real NTFS data-disk batches on 512/4096-byte sectors; independent GPT/boot-record checks | Windows-volume relocation remains unverified |
 | Authenticated approvals and approved write ranges | Ed25519, WIM-bound trust, GUID/geometry checks | Malformed, tampered, overflow and overlap tests | QEMU-only writes |
 | Durable sequential job state and per-operation results | Native recovery executor | Mock interruption, rejection, cancellation and failed boot verification | Full OS sequence unverified |
 | Immutable plan IDs, digest, expiry and exact confirmation | Registry and desktop IPC | Approval tests and browser workflow tests | Physical scheduling blocked |
-| NTFS shrink/grow and new-volume format | Fixed Windows Storage adapter | Real 512→256→512 MiB data-volume resize and 128 MiB NTFS creation; file/ACL/stream checks passed | Wider filesystem/sector/interruption matrix pending |
+| NTFS shrink/grow and new-volume format | Fixed Windows Storage adapter | Real 512→256→512 MiB data-volume resize, overlapping left/right moves and 128 MiB NTFS creation on 512/4096-byte sectors; file/ACL/stream checks passed | Wider filesystem/interruption matrix pending |
 | NTFS dirty flag, encryption and hibernation refusal | Native flag query and fixed read-only inspection | Real WinPE healthy unencrypted NTFS/dirty-flag query passed; refusal tests remain incomplete | Fail closed on unknown state |
 | Local recovery image preparation | ADK component extraction and isolated WinPE servicing | Serviced WIM integrity, boot and required runtime probes passed in QEMU | Installed-Windows recovery round trip pending |
 | Persistent boot default, restoration and retirement | Fixed BCD adapter, signed per-job image preparation | Compiles; installed-Windows VM test pending | Not production enabled |

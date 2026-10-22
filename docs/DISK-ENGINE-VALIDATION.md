@@ -42,6 +42,19 @@ A prepared job is never permission to execute. Both the worker and reusable exec
 
 No automatic whole-batch rollback is promised. Cancellation after writes begin remains unavailable until a proven boot-safe boundary is implemented. A backup warning can be acknowledged without declaring a backup, but cannot replace mandatory surviving recovery storage and scratch.
 
+### Native 4096-byte-sector result (2026-10-22)
+
+The closed `.tools/storage-4k-run-v4` fixture completed all six real NTFS operations on its 8 GiB NVMe virtual disk: 512→256 MiB shrink, overlapping right move, overlapping left move, relocation left, growth to 512 MiB, and creation/format of a 128 MiB partition. The reported NTFS minimum was 231,649,280 bytes. Independent evidence in `.tools/storage-4k-collected-v4` verifies reciprocal GPT checksums, preserved partition GUID, both NTFS boot records, redundant job journals, signed approval and the extracted sentinel SHA256. Guest ACL and alternate-stream comparisons passed. Windows boot, VM interruption and physical hardware remain unverified by this fixture.
+
+The installed 7-Zip 26.04 rejected both this 4K GPT image and its standalone NTFS partition. The collector now validates geometry first, extracts only the original partition's verified byte range, and optionally uses the independent read-only [Dissect NTFS parser](https://docs.dissect.tools/en/latest/projects/dissect.ntfs/index.html) for the sentinel. The pinned parser dependencies are development evidence tools, not part of the desktop app or recovery worker. Windows PowerShell output is explicitly UTF-8 so subsequent Python readers receive valid JSON. Geometry-only preflight never claims file-hash or VM-cut verification; final verification still requires the independently extracted sentinel.
+
+```text
+python -m pip install --target .tools/ntfs-reader -r tests/recovery/requirements-evidence.txt
+powershell -File scripts/collect-storage-lab.ps1 -Run .tools/storage-4k-run-v4 -Output FRESH_EVIDENCE -Python PYTHON_EXE -NtfsReaderPath .tools/ntfs-reader
+```
+
+Twenty-two local Python tests passed, including exact byte-range extraction for 512/4096-byte NTFS, refusal of unverified identities/ranges and preservation of existing evidence. The prior 512-byte worker-interruption evidence still passes the strengthened verifier. CI run `39644553319` at `5cc735c` passed browser, macOS, Ubuntu and Windows checks, including Windows' disposable-VHD integration test. No safety check was disabled and no public release was made.
+
 ## Real NTFS storage fixture
 
 The `recovery-lab` Cargo feature adds a separate `sysctrl-storage-lab` executable; normal app builds exclude it. It accepts only the explicitly labelled disposable QEMU 8 GiB data disk and a separate 4 GiB tools/journal disk. It signs a fixed six-operation job, reserves scratch and uses the same native storage executor as production. Its wrapper omits Windows boot operations and records `windows_boot_verified: false`; a passing storage fixture cannot authorize a production release.
@@ -118,7 +131,7 @@ powershell -File scripts/resume-storage-lab.ps1 -Directory RUN
 powershell -File scripts/collect-storage-lab.ps1 -Run RUN -Output FRESH_EVIDENCE -Python PYTHON_EXE -RequireVmPowerCut
 ```
 
-CI fixes also retain the original checks: Rust formatting was corrected; the legacy memory-offset restoration variant is compiled only for its supported backends/tests; and image tests use physical temporary paths on macOS. CI now includes the optional recovery-lab features and harmless Windows launcher refusal tests. No failing safety test was disabled. Cross-platform CI results for the latest revision are still pending.
+CI fixes also retain the original checks: Rust formatting was corrected; the legacy memory-offset restoration variant is compiled only for its supported backends/tests; and image tests use physical temporary paths on macOS. CI now includes the optional recovery-lab features and harmless Windows launcher refusal tests. No failing safety test was disabled. Run `39644553319` at `5cc735c` passed all four jobs; subsequent evidence-collector changes require their own CI run.
 
 ```text
 python -m unittest discover -s tests -p test_windows_lab_resume.py -v

@@ -1,0 +1,4 @@
+# Optional independent, read-only NTFS evidence parser; not an app/worker SDK.
+dissect.ntfs==3.16
+dissect.cstruct==4.7
+dissect.util==3.24

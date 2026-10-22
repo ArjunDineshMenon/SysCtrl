@@ -27,7 +27,9 @@ def main():
     parser.add_argument("--require-vm-power-cut", action="store_true", help="Require an independently recorded QEMU termination and restart")
     parser.add_argument("--vm-cut-record", help="Host power-cut record from the owned VM directory")
     parser.add_argument("--vm-record", help="Updated host VM record after resumption")
+    parser.add_argument("--geometry-only", action="store_true", help="Pre-extraction check; never verifies VM interruption or file contents")
     args = parser.parse_args()
+    require(not args.geometry_only or not any((args.require_vm_power_cut, args.vm_cut_record, args.vm_record, args.sentinel)), "Geometry-only preflight cannot claim file or VM interruption verification")
     tools = pathlib.Path(__file__).resolve().parent.parent / ".tools"
 
     def local(value):
@@ -75,8 +77,9 @@ def main():
 
     # A worker exit or a guest-written marker alone cannot establish a VM cut.
     vm_cut_verified = False
-    if args.require_vm_power_cut or args.vm_cut_record or args.vm_record or marker.get("vm_restart_resumed"):
+    if not args.geometry_only and (args.require_vm_power_cut or args.vm_cut_record or args.vm_record or marker.get("vm_restart_resumed")):
         require(args.vm_cut_record and args.vm_record, "Independent host power-cut and resumed VM records are required")
+        require(args.sentinel, "VM power-cut validation requires an independently extracted sentinel file")
         require(resumed is True and marker.get("vm_restart_resumed") is True, "The fixture did not resume across a VM restart")
         cut_path, vm_path = local(args.vm_cut_record), local(args.vm_record)
         require(cut_path.parent == vm_path.parent, "Host cut and resume records belong to different runs")
