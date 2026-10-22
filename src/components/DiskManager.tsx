@@ -4,6 +4,7 @@ import { command, demo, errorMessage } from '../bridge';
 import { bytes } from '../format';
 import DiskResizeGuide from './DiskResizeGuide';
 import DiskPartitionDialog from './DiskPartitionDialog';
+import DiskBatchPlanner from './DiskBatchPlanner';
 import type { DiskApplyResult, DiskDevice, DiskInventory, DiskPartition, DiskPlan, DiskRequest } from '../types';
 const MiB = 1024 * 1024;
 const operations = [['resize', 'Resize partition'], ['create', 'Create partition'], ['drive_letter', 'Change drive letter'], ['rename', 'Rename volume'], ['format', 'Format partition'], ['delete', 'Delete partition'], ['optimize', 'Optimize drive'], ['check_filesystem', 'Check filesystem']] as const;
@@ -13,6 +14,8 @@ export default function DiskManager({ onBusyChange }: { onBusyChange: (busy: boo
   const [error, setError] = useState<string | null>(null); const [message, setMessage] = useState<string | null>(null);
   const [operationWarnings, setOperationWarnings] = useState<string[]>([]);
   const [revision, setRevision] = useState(0);
+  const [openingWindowsTools, setOpeningWindowsTools] = useState(false);
+  const [toolsRevision, setToolsRevision] = useState(0);
   const [diskId, setDiskId] = useState(''); const [partitionId, setPartitionId] = useState(''); const [operation, setOperation] = useState<DiskRequest['operation']>('resize');
   const [size, setSize] = useState(''); const [extentIndex, setExtentIndex] = useState('0'); const [letter, setLetter] = useState(''); const [filesystem, setFilesystem] = useState<'NTFS' | 'exFAT'>('NTFS'); const [label, setLabel] = useState('');
   const [plan, setPlan] = useState<DiskPlan | null>(null); const [confirmation, setConfirmation] = useState(''); const [now, setNow] = useState(Date.now());
@@ -35,10 +38,21 @@ export default function DiskManager({ onBusyChange }: { onBusyChange: (busy: boo
   useEffect(() => { if (operation === 'create') { setSize(extent ? String(Math.floor(extent.size_bytes / MiB)) : ''); setLetter(''); setLabel(''); } }, [operation, extent]);
   useEffect(() => { setPlan(null); setConfirmation(''); }, [disk?.id, partition?.id, operation, size, extentIndex, letter, filesystem, label]);
   useEffect(() => { if (!plan) return; const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, [plan]);
-  const busy = loading || applying; const canWrite = !!inventory?.supported && !!inventory.elevated && !demo;
+  const busy = loading || applying || openingWindowsTools; const canWrite = !!inventory?.supported && !!inventory.elevated && !demo;
   const numericSize = Number(size); const sizeValid = size.trim() !== '' && Number.isFinite(numericSize) && numericSize > 0 && Number.isSafeInteger(Math.round(numericSize * MiB));
   const canReview = !!disk && canWrite && !disk.readonly_reason && (operation === 'create' ? !!extent && sizeValid : !!partition && !partition.readonly_reason && (operation !== 'resize' || sizeValid));
   const destructive = operation === 'delete' || operation === 'format';
+  async function openWindowsTools() {
+    if (busy || !canWrite) return;
+    setOpeningWindowsTools(true); setError(null); setMessage(null);
+    try {
+      await command<void>('open_windows_disk_management');
+      setPlan(null); setConfirmation(''); setEditor(null); setQueuedRequest(null);
+      setToolsRevision(value => value + 1);
+      setMessage('Windows Disk Management was launched. Refresh disks in SysCtrl after making changes there.');
+    } catch (e) { setError(errorMessage(e)); }
+    finally { setOpeningWindowsTools(false); }
+  }
   async function review(proposal?: DiskRequest) {
     if (!disk || !canReview) return;
     setLoading(true); setError(null); setMessage(null); setOperationWarnings([]); setPlan(null); setConfirmation('');
@@ -68,8 +82,10 @@ export default function DiskManager({ onBusyChange }: { onBusyChange: (busy: boo
     finally { setPlan(null); setConfirmation(''); setApplying(false); }
   }
   return <>
+    {inventory && inventory.disks.length > 0 && <DiskBatchPlanner key={toolsRevision} inventory={inventory} />}
     <section className="panel"><div className="panel-heading"><h2><HardDrive size={18} />Disk management</h2><button className="button secondary" disabled={busy} onClick={() => void refresh()}><RefreshCw size={15} />{loading ? 'Reading disks...' : 'Refresh disks'}</button></div><p className="muted">A physical view of your drives. Review one change at a time before applying it.</p><p className="panel-note">Windows · Basic GPT / MBR disks · Protected system partitions</p></section>
     {inventory?.notice && <div className="notice" role="status">{inventory.notice}</div>}
+    <section className="panel"><h3>Windows disk tools</h3><p id="windows-disk-tools-description" className="muted">Open Windows’ built-in console to create partitions, shrink from the right edge, or extend into free space immediately on the right. SysCtrl’s advanced partition moves are not available for public use yet.</p><button className="button secondary" disabled={busy || !canWrite} aria-describedby="windows-disk-tools-description" onClick={() => void openWindowsTools()}>{openingWindowsTools ? 'Opening Windows Disk Management…' : 'Open Windows Disk Management'}</button>{!canWrite && <p className="panel-note">{demo ? 'Available in the Windows desktop app.' : inventory?.supported ? 'Administrator permission is required.' : 'Available on Windows.'}</p>}</section>
     {error && <div className="notice warning" role="alert">{error}</div>}
     {message && <div className="notice" role="status">{message}</div>}
     {operationWarnings.length > 0 && <div className="notice warning" role="alert"><strong>Windows reported warnings</strong><ul>{operationWarnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul></div>}

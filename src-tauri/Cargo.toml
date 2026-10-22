@@ -16,6 +16,7 @@ tempfile = "3"
 tauri-plugin-log = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sysctrl-disk-engine = { path = "../disk-engine" }
 tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 anyhow = "1"
 sysinfo = "0.35"

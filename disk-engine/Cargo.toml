@@ -6,10 +6,25 @@ rust-version = "1.89"
 description = "Experimental regular-file disk image relocation and recovery engine"
 license = "UNLICENSED"
 
+[features]
+recovery-lab = []
+
+[[bin]]
+name = "sysctrl-storage-lab"
+path = "src/bin/storage_lab.rs"
+required-features = ["recovery-lab"]
+
+[[bin]]
+name = "sysctrl-recovery-lab-control"
+path = "src/bin/recovery_lab_control.rs"
+required-features = ["recovery-lab"]
+
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+ed25519-dalek = "2"
+getrandom = "0.4"
 
 [dev-dependencies]
 tempfile = "3"

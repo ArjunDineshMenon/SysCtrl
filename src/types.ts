@@ -33,8 +33,10 @@ export interface DiskApplyResult { message: string; warnings: string[]; inventor
 export type DiskBatchEdit = { kind: 'resize'; partition_id: string; offset_bytes: number; size_bytes: number } | { kind: 'create'; draft_id: string; offset_bytes: number; size_bytes: number; label: string; drive_letter: string | null; filesystem: 'NTFS' } | { kind: 'extend_into'; partition_id: string; gap_offset_bytes: number };
 export interface DiskDraft { schema_version: 1; baseline: DiskDevice; edits: DiskBatchEdit[] }
 export interface DiskBatchStep { kind: 'move' | 'shrink' | 'grow' | 'create'; partition_id: string; from_offset_bytes: number; to_offset_bytes: number; from_size_bytes: number; to_size_bytes: number; description: string }
-export interface DiskBatchPlan { projected: DiskDevice; steps: DiskBatchStep[]; requires_recovery: boolean; can_schedule: boolean; blockers: string[]; confirmation_text: string }
-export interface DiskRecoveryJob { state: 'unavailable'; can_schedule: false; blockers: string[] }
+export interface DiskFilesystemLimit { partition_guid: string; minimum: number; maximum: number; current_size: number }
+export interface DiskRecoveryReadiness { execution_scope: 'unavailable' | 'qemu_validation'; recovery_image_prepared: boolean; safe_storage_verified: boolean; blockers: string[] }
+export interface DiskBatchPlan { plan_id: string | null; geometry_digest: string | null; expires_at_ms: number | null; filesystem_limits: DiskFilesystemLimit[]; recovery_readiness: DiskRecoveryReadiness; projected: DiskDevice; steps: DiskBatchStep[]; requires_recovery: boolean; can_schedule: boolean; blockers: string[]; confirmation_text: string }
+export interface DiskRecoveryJob { state: 'unavailable' | 'preparing' | 'prepared' | 'scheduled' | 'running' | 'interrupted' | 'failed' | 'awaiting_windows_verification' | 'completed' | 'cancelled'; can_schedule: boolean; blockers: string[]; job_id: string | null; operation_index: number; operation_count: number; results: { index: number; verified: boolean; message: string }[]; error: string | null; writes_started: boolean; reviewed_plan: DiskBatchPlan | null }
 export interface ProcessReading { pid: number; start_time: number; can_terminate: boolean; name: string; user: string | null; cpu_percent: number; memory_mb: number; state: string }
 export interface AlertEvent { timestamp_ms: number; device_id: string; title: string; message: string }
 export interface Host { hostname: string; distro: string; distro_version: string | null; kernel: string; arch: string }

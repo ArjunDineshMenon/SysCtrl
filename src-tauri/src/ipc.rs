@@ -128,6 +128,20 @@ pub async fn get_disk_inventory(
     })
 }
 #[tauri::command]
+pub async fn open_windows_disk_management(
+    app: AppHandle,
+) -> Result<(), crate::disk_manager::DiskError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<crate::disk_manager::DiskManager>()
+            .open_windows_disk_management()
+    })
+    .await
+    .map_err(|_| crate::disk_manager::DiskError {
+        code: "tool_worker_failed".into(),
+        message: "The Windows console launcher stopped. No partition command was requested.".into(),
+    })?
+}
+#[tauri::command]
 pub async fn inspect_disk_resize(
     app: AppHandle,
     disk_id: String,

@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "status": "blocked",
+  "source_revision": null,
+  "verification_report": null,
+  "blockers": [
+    "The compiled Windows device and NTFS adapters have not passed the complete disposable Windows VM operation and interruption matrix.",
+    "Persistent recovery boot, Windows-volume relocation, WinRE registration and post-startup verification have not passed end-to-end VM validation.",
+    "Same-target-disk raw checkpoint storage is not implemented; the current VM backend requires a separate surviving internal disk or optional USB.",
+    "Dedicated physical storage-driver, Secure Boot and power-interruption validation has not been performed.",
+    "Installers for this candidate have not passed release checks."
+  ]
+}

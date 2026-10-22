@@ -73,6 +73,9 @@ pub enum GpuTuningAction {
     GraphicsOffset {
         mhz: i32,
     },
+    // Only supported backends construct this legacy restoration action.
+    // It remains unavailable to incoming requests on every platform.
+    #[cfg(any(target_os = "windows", target_os = "linux", test))]
     #[serde(skip_deserializing)]
     MemoryOffset {
         mhz: i32,
@@ -138,7 +141,8 @@ pub(crate) const HARDWARE_VALIDATION_REQUIRED: &str = "Clock and voltage writes 
 
 fn validate_public_action(action: &GpuTuningAction) -> Result<(), TuningError> {
     match action {
-        GpuTuningAction::PowerLimit { .. } | GpuTuningAction::ResetAll => Ok(()),
+        GpuTuningAction::ResetAll => Ok(()),
+        #[cfg(any(target_os = "windows", target_os = "linux", test))]
         GpuTuningAction::MemoryOffset { .. } => Err(TuningError::new(
             "removed_control",
             "Memory clock offset has been removed. Restoring legacy offsets remains supported.",
@@ -692,8 +696,24 @@ pub async fn get_tuning_status() -> Result<TuningStatus, TuningError> {
     }).await.map_err(|_| TuningError::new("worker_failed", "The hardware control worker could not complete"))?
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GpuRestoreRequest {
+    pub device_id: String,
+    pub acknowledge_risk: bool,
+    #[serde(default)]
+    pub acknowledge_amd_terms: bool,
+}
 #[tauri::command]
-pub async fn apply_gpu_tuning(request: GpuTuningRequest) -> Result<GpuTuningResult, TuningError> {
+pub async fn restore_gpu_defaults(
+    request: GpuRestoreRequest,
+) -> Result<GpuTuningResult, TuningError> {
+    let request = GpuTuningRequest {
+        device_id: request.device_id,
+        acknowledge_risk: request.acknowledge_risk,
+        acknowledge_amd_terms: request.acknowledge_amd_terms,
+        action: GpuTuningAction::ResetAll,
+    };
     if !cfg!(any(target_os = "windows", target_os = "linux")) {
         return Err(TuningError::new(
             "unsupported",
@@ -744,6 +764,18 @@ pub async fn apply_gpu_tuning(request: GpuTuningRequest) -> Result<GpuTuningResu
 mod tests {
     use super::*;
     #[test]
+    fn restoration_interface_rejects_injected_power_and_clock_writes() {
+        let mut request = serde_json::json!({"device_id":"GPU-01234567", "acknowledge_risk":true});
+        assert!(serde_json::from_value::<GpuRestoreRequest>(request.clone()).is_ok());
+        for action in [
+            serde_json::json!({"kind":"power_limit","milliwatts":90000}),
+            serde_json::json!({"kind":"graphics_offset","mhz":100}),
+        ] {
+            request["action"] = action;
+            assert!(serde_json::from_value::<GpuRestoreRequest>(request.clone()).is_err());
+        }
+    }
+    #[test]
     fn public_memory_offsets_and_unvalidated_clock_voltage_writes_are_rejected() {
         assert!(
             serde_json::from_str::<GpuTuningAction>(r#"{"kind":"memory_offset","mhz":100}"#)
@@ -764,7 +796,9 @@ mod tests {
             );
         }
         assert!(validate_public_action(&GpuTuningAction::ResetAll).is_ok());
-        assert!(validate_public_action(&GpuTuningAction::PowerLimit { milliwatts: 90000 }).is_ok());
+        assert!(
+            validate_public_action(&GpuTuningAction::PowerLimit { milliwatts: 90000 }).is_err()
+        );
     }
     fn device() -> GpuTuningDevice {
         GpuTuningDevice {

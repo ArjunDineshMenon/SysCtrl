@@ -1,3 +1,4 @@
+import LegacyRestore from './LegacyRestore';
 import { memo, useEffect, useState } from 'react';
 import { Download, ExternalLink, RefreshCw } from 'lucide-react';
 import { command, desktop, errorMessage } from '../bridge';
@@ -6,8 +7,8 @@ import { check } from '@tauri-apps/plugin-updater';
 import type { Capabilities, Settings as AppSettings } from '../types';
 import { download } from '../format';
 import { version } from '../../package.json';
-interface Props { settings: AppSettings; capabilities: Capabilities | null; onSaved: (s: AppSettings) => void; onMessage: (message: string) => void; refreshCapabilities: () => void }
-function Settings({ settings, capabilities, onSaved, onMessage, refreshCapabilities }: Props) {
+interface Props { onBusy: (busy: boolean) => void; settings: AppSettings; capabilities: Capabilities | null; onSaved: (s: AppSettings) => void; onMessage: (message: string) => void; refreshCapabilities: () => void }
+function Settings({ onBusy, settings, capabilities, onSaved, onMessage, refreshCapabilities }: Props) {
   const [draft, setDraft] = useState(settings); const [saving, setSaving] = useState(false); const [error, setError] = useState<string | null>(null);
   const [startup, setStartup] = useState(false); const [startupBusy, setStartupBusy] = useState(false);
   const [report, setReport] = useState<unknown>(null); const [reportBusy, setReportBusy] = useState(false); const [updating, setUpdating] = useState(false);
@@ -47,6 +48,7 @@ function Settings({ settings, capabilities, onSaved, onMessage, refreshCapabilit
       <div className="setting-row"><div><strong>Diagnostic report</strong><p>Review a redacted report before exporting. No hostname, paths, process names, or hardware IDs.</p></div><button className="button secondary" disabled={reportBusy} onClick={() => void previewReport()}><Download size={15} />Preview report</button></div>
       {report !== null && <div className="diagnostic-preview"><pre>{JSON.stringify(report, null, 2)}</pre><button className="button secondary" onClick={() => { void download('sysctrl-diagnostics.json', JSON.stringify(report, null, 2)).catch(e => setError(errorMessage(e))); }}>Download reviewed report</button></div>}
     </section>
+    <LegacyRestore capabilities={capabilities} onBusy={onBusy} />
     <p className="settings-bottom">Offline monitoring · <button className="text-button" onClick={() => { void command('open_support', { destination: 'support' }).catch(e => setError(errorMessage(e))); }}>Help & feedback</button></p>
   </>;
 }

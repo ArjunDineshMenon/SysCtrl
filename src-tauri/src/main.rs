@@ -2,7 +2,9 @@
 mod alerts;
 mod collector;
 mod cpu_tuning;
+mod disk_batch;
 mod disk_manager;
+mod disk_recovery;
 mod host;
 mod ipc;
 mod metrics;
@@ -39,9 +41,12 @@ fn main() {
             ipc::get_process_list, ipc::get_settings, ipc::save_settings, ipc::get_capabilities, ipc::get_alert_history,
             ipc::get_diagnostic_report, ipc::open_support, ipc::set_fan_speed, ipc::export_file,
             ipc::start_storage_scan, ipc::get_storage_scan, ipc::cancel_storage_scan, ipc::end_process,
-            tuning::get_tuning_status, tuning::apply_gpu_tuning,
-            cpu_tuning::get_cpu_tuning_status, cpu_tuning::apply_cpu_tuning,
-            ipc::get_disk_inventory, ipc::inspect_disk_resize, ipc::preview_disk_operation, ipc::apply_disk_operation])
+            tuning::get_tuning_status, tuning::restore_gpu_defaults,
+            cpu_tuning::get_cpu_tuning_status, cpu_tuning::restore_cpu_policy,
+            ipc::get_disk_inventory, ipc::open_windows_disk_management, ipc::inspect_disk_resize, ipc::preview_disk_operation, ipc::apply_disk_operation,
+            disk_batch::preview_disk_batch, disk_recovery::get_disk_recovery_status,
+            disk_recovery::prepare_disk_recovery, disk_recovery::schedule_disk_batch,
+            disk_recovery::cancel_disk_recovery])
         .setup(move |app| {
             #[cfg(target_os = "windows")]
             {
@@ -58,6 +63,8 @@ fn main() {
             let stop = Arc::new(AtomicBool::new(false));
             app.manage(storage::StorageAnalyzer::default());
             app.manage(disk_manager::DiskManager::default());
+            app.manage(disk_recovery::RecoveryManager::default());
+            disk_recovery::initialize_guard(app.handle());
             app.manage(ipc::AppState { settings: Mutex::new(settings), settings_path, settings_warning: Mutex::new(warning),
                 alerts: Mutex::new(alerts::AlertEngine::default()), alert_history: Mutex::new(Default::default()),
                 latest_snapshot: Mutex::new(None), process_system: Mutex::new(sysinfo::System::new()),

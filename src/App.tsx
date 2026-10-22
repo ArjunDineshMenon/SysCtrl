@@ -1,5 +1,5 @@
 import { Component, Suspense, lazy, useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Activity as ActivityIcon, House, HardDrive, SlidersHorizontal, Settings as SettingsIcon, Heart, ChevronRight, CircleHelp } from 'lucide-react';
+import { Activity as ActivityIcon, House, HardDrive, Settings as SettingsIcon, Heart, ChevronRight, CircleHelp } from 'lucide-react';
 import { command, demo, errorMessage } from './bridge';
 import { useMonitor } from './useMonitor';
 import { defaultSettings, type Settings, type Capabilities, type Specs } from './types';
@@ -8,7 +8,6 @@ import { version } from '../package.json';
 import brandLogo from '../website/public/favicon.svg';
 const Activity = lazy(() => import('./components/Activity'));
 const Storage = lazy(() => import('./components/Storage'));
-const Tuning = lazy(() => import('./components/Tuning'));
 const Support = lazy(() => import('./components/Support'));
 const SettingsPanel = lazy(() => import('./components/Settings'));
 
@@ -16,7 +15,6 @@ const navigation = [
   { id: 'home', label: 'Home', icon: House, title: 'Your computer, at a glance.', subtitle: 'A little clarity for your everyday computing.' },
   { id: 'activity', label: 'Activity', icon: ActivityIcon, title: 'See what’s happening.', subtitle: 'Running apps, performance history, and useful alerts.' },
   { id: 'storage', label: 'Storage', icon: HardDrive, title: 'Make room for what matters.', subtitle: 'Understand your space and manage supported data partitions.' },
-  { id: 'tuning', label: 'Tuning Pro', icon: SlidersHorizontal, title: 'Find your balance.', subtitle: 'Power, clocks, voltage, and profiles — where your hardware supports them.' },
   { id: 'settings', label: 'Settings', icon: SettingsIcon, title: 'Make yourself at home.', subtitle: 'Appearance, background monitoring, and updates.' },
   { id: 'support', label: 'Support SysCtrl', icon: Heart, title: 'Help SysCtrl grow.', subtitle: 'Free monitoring, supported by people who find it useful.' },
 ] as const;
@@ -29,7 +27,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: boolean 
 function Shell() {
   const [page, setPage] = useState<Page>('home'); const [activityTab, setActivityTab] = useState<ActivityTab>('apps');
   const [diskBusy, setDiskBusy] = useState(false);
-  const [tuningBusy, setTuningBusy] = useState(false);
+  const [restoreBusy, setRestoreBusy] = useState(false);
   const [settings, setSettings] = useState<Settings>(defaultSettings);
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null); const [specs, setSpecs] = useState<Specs | null>(null); const [specError, setSpecError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null); const { snapshot, error, history } = useMonitor(); const nav = navigation.find(n => n.id === page)!;
@@ -53,8 +51,8 @@ function Shell() {
   const openHistory = () => { setActivityTab('history'); setPage('activity'); };
   return <div className="app-shell">
     <a href="#main-content" className="skip-link">Skip to content</a>
-    <aside className="sidebar"><a href="#home" className="brand" aria-label="SysCtrl home" aria-disabled={diskBusy || tuningBusy} onClick={e => { e.preventDefault(); if (!diskBusy && !tuningBusy) setPage('home'); }}><img className="brand-mark" src={brandLogo} width="36" height="36" alt="" /><span>SysCtrl<small>A clearer view</small></span></a>
-      <span className="nav-label">YOUR COMPUTER</span><nav aria-label="Main navigation">{navigation.map(n => <button key={n.id} disabled={(diskBusy && n.id !== 'storage') || (tuningBusy && n.id !== 'tuning')} aria-label={n.label} title={n.label} className={`nav-item ${n.id === 'support' ? 'support-nav' : ''} ${page === n.id ? 'active' : ''}`} aria-current={page === n.id ? 'page' : undefined} onClick={() => setPage(n.id)}><n.icon size={18} /><span>{n.label}</span>{page === n.id && <span className="nav-indicator" />}</button>)}</nav>
+    <aside className="sidebar"><a href="#home" className="brand" aria-label="SysCtrl home" aria-disabled={diskBusy || restoreBusy} onClick={e => { e.preventDefault(); if (!diskBusy && !restoreBusy) setPage('home'); }}><img className="brand-mark" src={brandLogo} width="36" height="36" alt="" /><span>SysCtrl<small>A clearer view</small></span></a>
+      <span className="nav-label">YOUR COMPUTER</span><nav aria-label="Main navigation">{navigation.map(n => <button key={n.id} disabled={(diskBusy && n.id !== 'storage') || (restoreBusy && n.id !== 'settings')} aria-label={n.label} title={n.label} className={`nav-item ${n.id === 'support' ? 'support-nav' : ''} ${page === n.id ? 'active' : ''}`} aria-current={page === n.id ? 'page' : undefined} onClick={() => setPage(n.id)}><n.icon size={18} /><span>{n.label}</span>{page === n.id && <span className="nav-indicator" />}</button>)}</nav>
       <div className="sidebar-bottom"><div className="sidebar-version"><span className="tiny-dot" />On your device<span>v{version}</span></div></div>
     </aside>
     <div className="main-shell"><header className="topbar"><div><span className="muted">Your computer</span><ChevronRight size={13} /><strong>{nav.label}</strong></div><div className="topbar-right"><span className={`live-status ${!snapshot || error ? 'offline' : ''}`}><span className="tiny-dot" />{preview ? 'Demo preview' : snapshot && !error ? 'Live readings' : 'Waiting for readings'}</span><button className="icon-button" aria-label="Report an issue" onClick={() => { void command('open_support', { destination: 'support' }).catch(e => setMessage(errorMessage(e))); }}><CircleHelp size={19} /></button></div></header>
@@ -67,9 +65,8 @@ function Shell() {
           {page === 'home' && <Overview snapshot={snapshot} specs={specs} history={history} onHistory={openHistory} onStorage={() => setPage('storage')} specError={specError} onRetrySpecs={fetchSpecs} />}
           {page === 'activity' && <Activity tab={activityTab} onTab={setActivityTab} snapshot={snapshot} history={history} settings={settings} onSaved={setSettings} onMessage={setMessage} />}
           {page === 'storage' && <Storage snapshot={snapshot} history={history} onDiskBusy={setDiskBusy} />}
-          {page === 'tuning' && <Tuning snapshot={snapshot} capabilities={capabilities} onBusy={setTuningBusy} />}
           {page === 'support' && <Support onMessage={setMessage} />}
-          {page === 'settings' && <SettingsPanel settings={settings} capabilities={capabilities} onSaved={setSettings} onMessage={setMessage} refreshCapabilities={refreshCapabilities} />}
+          {page === 'settings' && <SettingsPanel onBusy={setRestoreBusy} settings={settings} capabilities={capabilities} onSaved={setSettings} onMessage={setMessage} refreshCapabilities={refreshCapabilities} />}
         </Suspense>
         <footer className="app-footer"><span>SysCtrl · Your data stays on this device</span><span>{snapshot ? `Last reading ${new Date(snapshot.timestamp_ms).toLocaleTimeString()}` : 'No readings received'}</span></footer>
       </main>

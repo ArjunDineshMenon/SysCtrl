@@ -513,11 +513,22 @@ pub async fn get_cpu_tuning_status(app: tauri::AppHandle) -> Result<CpuTuningSta
         describe(name, vendor, policy, load(&path))
     }).await.map_err(|_| err("worker_failed", "CPU discovery could not finish"))
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CpuRestoreRequest {
+    pub expected: CpuPolicy,
+    pub acknowledge_risk: bool,
+}
 #[tauri::command]
-pub async fn apply_cpu_tuning(
+pub async fn restore_cpu_policy(
     app: tauri::AppHandle,
-    request: CpuRequest,
+    request: CpuRestoreRequest,
 ) -> Result<CpuResult, TuningError> {
+    let request = CpuRequest {
+        expected: request.expected,
+        acknowledge_risk: request.acknowledge_risk,
+        action: CpuAction::Restore {},
+    };
     let path = app
         .path()
         .app_config_dir()
@@ -559,6 +570,13 @@ pub async fn apply_cpu_tuning(
 mod tests {
     use super::*;
     use std::cell::Cell;
+    #[test]
+    fn restoration_interface_rejects_injected_write_actions() {
+        let mut request = serde_json::json!({"expected": policy(), "acknowledge_risk": true});
+        assert!(serde_json::from_value::<CpuRestoreRequest>(request.clone()).is_ok());
+        request["action"] = serde_json::json!({"kind":"frequency_cap","ac_mhz":2000,"dc_mhz":2000});
+        assert!(serde_json::from_value::<CpuRestoreRequest>(request).is_err());
+    }
     fn policy() -> CpuPolicy {
         CpuPolicy {
             cpu_id: "TestVendor:TestCPU".into(),
