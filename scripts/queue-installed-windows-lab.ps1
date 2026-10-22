@@ -2,6 +2,10 @@
 # This waits only for our owned VM; it never stops a process or repairs a disk.
 param([Parameter(Mandatory=$true)][string]$Source,[Parameter(Mandatory=$true)][string]$Output,[Parameter(Mandatory=$true)][string]$ToolsIso,[switch]$ValidateOnly)
 $ErrorActionPreference='Stop';Set-StrictMode -Version 3.0
+# A background Windows PowerShell 5.1 process can inherit PowerShell 7 module
+# directories. Pin the system module path in this process before auto-loading
+# Utility/Storage/CIM commands; do not modify machine or user environment values.
+$env:PSModulePath=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\Modules'
 $workspaceTask=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'));$toolsRoot=$workspaceTask+'\.tools'
 function Owned([string]$value){
     if([string]::IsNullOrWhiteSpace($value)-or $value.IndexOfAny([char[]]",`"`r`n")-ge 0){throw 'Invalid local lab path'}

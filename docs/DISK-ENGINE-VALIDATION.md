@@ -91,6 +91,8 @@ Desktop checks now run once for each feature PR update, rather than on both its 
 
 The rejection test for absent licence acceptance, an unrelated live PID and existing output passed. A read-only preflight passed against `.tools/windows-auto-deployment-v1` and `.tools/windows-lab-tools-v2/windows-lab-tools.iso`; the queued destination is `.tools/windows-auto-first-boot-v1`. The handoff's actual execution and subsequent Windows recovery round trip remain unverified. Inspect the source's `first-boot-queue.json` and `first-boot-launch.log` before attempting another handoff.
 
+All 27 Python checks passed. After a background coordinator could not resolve `Get-FileHash`, its process now pins Windows PowerShell's system module directory; no machine/user environment setting changes. Full Windows PowerShell 5.1 preflight and refusal tests passed. Coordinator PID 3560 then persisted `waiting_for_deployment` at `02:39:28Z` with the expected source and ISO hash. The interrupted data fixture has independently reached resumed, verified copying beyond its original 16 MiB checkpoint; the six-operation completion and corrected-media rerun remain outstanding.
+
 ## Real NTFS storage fixture
 
 The `recovery-lab` Cargo feature adds a separate `sysctrl-storage-lab` executable; normal app builds exclude it. It accepts only the explicitly labelled disposable QEMU 8 GiB data disk and a separate 4 GiB tools/journal disk. It signs a fixed six-operation job, reserves scratch and uses the same native storage executor as production. Its wrapper omits Windows boot operations and records `windows_boot_verified: false`; a passing storage fixture cannot authorize a production release.
