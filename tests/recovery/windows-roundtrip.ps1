@@ -1,8 +1,9 @@
 # Manual entry point from the read-only local tools CD in the disposable VM.
-param([switch]$Prepare,[switch]$Verify,[switch]$ConfirmDisposableFixture)
+param([switch]$Prepare,[switch]$Verify,[switch]$ConfirmDisposableFixture,[switch]$DeferRestart)
 $ErrorActionPreference='Stop';Set-StrictMode -Version 3.0
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);$OutputEncoding=[Console]::OutputEncoding
 if(($Prepare-and $Verify)-or (-not $Prepare-and -not $Verify)-or -not $ConfirmDisposableFixture){throw 'Choose exactly -Prepare or -Verify and explicitly supply -ConfirmDisposableFixture. This is a destructive disposable-VM test, not a production installer.'}
+if($DeferRestart-and -not $Prepare){throw 'DeferRestart applies only to preparation under the disposable audit hook'}
 $bios=Get-ItemProperty -LiteralPath 'HKLM:\HARDWARE\DESCRIPTION\System\BIOS'
 if(Test-Path -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\MiniNT'){throw 'Run this phase in the installed evaluation Windows, not WinPE'}
 if(([string]$bios.SystemManufacturer -notmatch '^(QEMU|Bochs)$')-or ([string]$bios.SystemProductName -notmatch '(QEMU|Standard PC|Bochs)')){throw 'The round-trip fixture refuses this physical/non-QEMU PC'}
@@ -58,9 +59,10 @@ try {
     $prepared=Native $control @('prepare',$approval,$base,$worker,'CONFIRM-QEMU-RECOVERY')
     $prepared|ConvertTo-Json|Write-Output
     # Separate exact-digest confirmation. No draft or revised job is submitted.
-    $scheduled=Native $control @('schedule',$approval,[string]$prepared.digest)
+    $scheduleCommand=if($DeferRestart){'schedule-deferred'}else{'schedule'}
+    $scheduled=Native $control @($scheduleCommand,$approval,[string]$prepared.digest)
     $scheduled|ConvertTo-Json|Write-Output
-    Write-Output 'Recovery is scheduled. This disposable guest will restart; keep its evidence images.'
+    if($DeferRestart){Write-Output 'Recovery is scheduled. The audit hook must return its documented reboot code.'}else{Write-Output 'Recovery is scheduled. This disposable guest will restart; keep its evidence images.'}
   }else{
     $baseline=Get-Content -LiteralPath ($job+'\file-baseline.json') -Raw|ConvertFrom-Json
     foreach($entry in $baseline.hashes.PSObject.Properties){if((Get-FileHash -LiteralPath $entry.Name -Algorithm SHA256).Hash-cne [string]$entry.Value){throw ('File hash changed after relocation: '+$entry.Name)}}

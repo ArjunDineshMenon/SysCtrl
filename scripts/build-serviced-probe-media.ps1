@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$ServicedWim,[string]$Output='.tools/recovery-probe-media',[ValidateSet('probe','deploy','storage','storage-interrupted','storage-vm-power-cut')][string]$Mode='probe')
+param([Parameter(Mandatory=$true)][string]$ServicedWim,[string]$Output='.tools/recovery-probe-media',[ValidateSet('probe','deploy','deploy-automated','storage','storage-interrupted','storage-vm-power-cut')][string]$Mode='probe')
 $ErrorActionPreference='Stop';Set-StrictMode -Version 3.0
 $workspaceTask=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 function Inside-Tools([string]$path){$p=[IO.Path]::GetFullPath((Join-Path $workspaceTask $path));if(-not $p.StartsWith($workspaceTask+'\.tools\',[StringComparison]::OrdinalIgnoreCase)){throw 'Recovery lab artifacts must remain in workspace .tools'};return $p}
@@ -15,9 +15,14 @@ Copy-Item -LiteralPath $wim -Destination ($media+'\sources\boot.wim')
 Copy-Item -LiteralPath ($workspaceTask+'\disk-engine\target\release\sysctrl-disk-engine.exe') -Destination ($outputPath+'\SysCtrl\worker.exe')
 Copy-Item -LiteralPath ($workspaceTask+'\tests\recovery\probe.ps1'),($workspaceTask+'\tests\recovery\offline-all.xml') -Destination ($outputPath+'\SysCtrl')
 Copy-Item -LiteralPath ($workspaceTask+'\tests\recovery\probe-startnet.cmd') -Destination ($outputPath+'\startnet.cmd')
-if($Mode-eq 'deploy'){
+if($Mode-in @('deploy','deploy-automated')){
   Copy-Item -LiteralPath ($workspaceTask+'\tests\recovery\deploy-windows.cmd') -Destination ($outputPath+'\startnet.cmd') -Force
   Copy-Item -LiteralPath ($workspaceTask+'\tests\recovery\deploy-windows.ps1'),($workspaceTask+'\tests\recovery\audit-unattend.xml') -Destination ($outputPath+'\SysCtrl')
+  if($Mode-eq 'deploy-automated'){
+    Copy-Item -LiteralPath ($workspaceTask+'\tests\recovery\audit-roundtrip.ps1'),($workspaceTask+'\tests\recovery\audit-roundtrip-unattend.xml') -Destination ($outputPath+'\SysCtrl')
+    $startup=(Get-Content -LiteralPath ($outputPath+'\startnet.cmd') -Raw).Replace('-File X:\Windows\System32\SysCtrl\deploy-windows.ps1','-File X:\Windows\System32\SysCtrl\deploy-windows.ps1 -AutomateRoundTrip')
+    [IO.File]::WriteAllText(($outputPath+'\startnet.cmd'),$startup,[Text.ASCIIEncoding]::new())
+  }
 }
 if($Mode-in @('storage','storage-interrupted','storage-vm-power-cut')){
   Copy-Item -LiteralPath ($workspaceTask+'\tests\recovery\storage-startnet.cmd') -Destination ($outputPath+'\startnet.cmd') -Force

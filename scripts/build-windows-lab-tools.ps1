@@ -4,8 +4,11 @@ $workspaceTask=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 function ToolsPath([string]$relative){$path=[IO.Path]::GetFullPath((Join-Path $workspaceTask $relative));if(-not $path.StartsWith($workspaceTask+'\.tools\',[StringComparison]::OrdinalIgnoreCase)){throw 'Local tools media must remain inside workspace .tools'};return $path}
 $wim=ToolsPath $ServicedWim;$outputPath=ToolsPath $Output
 if(Test-Path -LiteralPath $outputPath){throw 'Use a fresh media directory'}
-& ($workspaceTask+'\.tools\wimlib\wimlib-imagex.exe') verify $wim *> ($workspaceTask+'\.tools\windows-lab-base-verify.log')
-if($LASTEXITCODE-ne 0){throw 'Base recovery image failed integrity verification'}
+New-Item -ItemType Directory -Path $outputPath|Out-Null
+# wimlib uses stderr for progress, including blank lines. Windows PowerShell
+# must not turn that informational stream into a terminating NativeCommandError.
+$verification=Start-Process -FilePath ($workspaceTask+'\.tools\wimlib\wimlib-imagex.exe') -ArgumentList @('verify',('"'+$wim+'"')) -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput ($outputPath+'\base-verify.log') -RedirectStandardError ($outputPath+'\base-verify-stderr.log')
+if($verification.ExitCode-ne 0){throw 'Base recovery image failed integrity verification; inspect the retained verifier logs'}
 $media=$outputPath+'\media'
 New-Item -ItemType Directory -Path ($media+'\RecoveryBase\sources'),($media+'\RecoveryBase\Boot'),($media+'\SysCtrlTools')|Out-Null
 Copy-Item -LiteralPath $wim -Destination ($media+'\RecoveryBase\sources\boot.wim')

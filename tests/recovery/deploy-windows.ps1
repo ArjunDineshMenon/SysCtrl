@@ -1,5 +1,6 @@
 # Only the owned new 64 GiB Windows image and 8 GiB journal image may be changed.
 # Microsoft DISM/BCDBoot deployment is used; no requirement-bypass registry keys.
+param([switch]$AutomateRoundTrip)
 $ErrorActionPreference='Stop';Set-StrictMode -Version 3.0
 Import-Module Storage
 $worker='X:\Windows\System32\SysCtrl\worker.exe'
@@ -36,7 +37,12 @@ try {
   if($LASTEXITCODE-ne 0){throw 'Evaluation Windows image deployment failed'}
   New-Item -ItemType Directory -Path 'R:\Recovery\WindowsRE','W:\Windows\Panther','W:\SysCtrlLab' -Force|Out-Null
   Copy-Item -LiteralPath 'W:\Windows\System32\Recovery\Winre.wim' -Destination 'R:\Recovery\WindowsRE\Winre.wim'
-  Copy-Item -LiteralPath 'X:\Windows\System32\SysCtrl\audit-unattend.xml' -Destination 'W:\Windows\Panther\unattend.xml'
+  if($AutomateRoundTrip){
+    Copy-Item -LiteralPath 'X:\Windows\System32\SysCtrl\audit-roundtrip-unattend.xml' -Destination 'W:\Windows\Panther\unattend.xml'
+    Copy-Item -LiteralPath 'X:\Windows\System32\SysCtrl\audit-roundtrip.ps1' -Destination 'W:\SysCtrlLab\audit-roundtrip.ps1'
+  }else{
+    Copy-Item -LiteralPath 'X:\Windows\System32\SysCtrl\audit-unattend.xml' -Destination 'W:\Windows\Panther\unattend.xml'
+  }
   Copy-Item -LiteralPath $worker -Destination 'W:\SysCtrlLab\worker.exe'
   Copy-Item -LiteralPath 'X:\Windows\System32\SysCtrl\offline-all.xml' -Destination 'W:\SysCtrlLab\offline-all.xml'
   & 'W:\Windows\System32\bcdboot.exe' W:\Windows /s Z: /f UEFI

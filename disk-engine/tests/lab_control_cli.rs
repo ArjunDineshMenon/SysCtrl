@@ -6,6 +6,8 @@ fn malformed_fixture_commands_fail_before_context_or_file_creation() {
         vec![],
         vec!["unknown", "job"],
         vec!["schedule", "job"],
+        vec!["schedule-deferred", "job"],
+        vec!["schedule-deferred", "job", "digest", "unexpected"],
         vec!["template", "job"],
         vec!["prepare", "job", "base", "worker", "wrong-confirmation"],
     ] {

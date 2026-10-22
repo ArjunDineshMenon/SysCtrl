@@ -175,12 +175,12 @@ mod native {
         let valid = match args.first().map(String::as_str) {
             Some("template") => args.len() == 4,
             Some("prepare") => args.len() == 5 && args[4] == "CONFIRM-QEMU-RECOVERY",
-            Some("schedule" | "cancel") => args.len() == 3,
+            Some("schedule" | "schedule-deferred" | "cancel") => args.len() == 3,
             Some("verify") => args.len() == 2,
             _ => false,
         };
         if !valid {
-            return Err("Usage: template TARGET_GUID JOURNAL_GUID EMPTY_DIR | prepare JOB_DIR BASE_DIR WORKER CONFIRM-QEMU-RECOVERY | schedule|cancel JOB_DIR DIGEST | verify JOB_DIR".into());
+            return Err("Usage: template TARGET_GUID JOURNAL_GUID EMPTY_DIR | prepare JOB_DIR BASE_DIR WORKER CONFIRM-QEMU-RECOVERY | schedule|schedule-deferred|cancel JOB_DIR DIGEST | verify JOB_DIR".into());
         }
         let info = context(args[0] == "cancel")?;
         let _lease = sysctrl_disk_engine::system_lease::SystemLease::try_acquire()?;
@@ -381,7 +381,7 @@ mod native {
                     serde_json::json!({"prepared":true,"digest":approval.digest(),"expires_at_ms":record.expires_at_ms,"physical_writes_enabled":false})
                 );
             }
-            "schedule" if args.len() == 3 => {
+            "schedule" | "schedule-deferred" if args.len() == 3 => {
                 let (record, approval, mut journal, mut status) = read_record(directory)?;
                 if args[2] != approval.digest()
                     || record.expires_at_ms <= now()
@@ -401,17 +401,22 @@ mod native {
                     journal.write(&status)?;
                     return Err(error.into());
                 }
-                let exit = std::process::Command::new(
-                    windows_storage::system_directory()?.join("shutdown.exe"),
-                )
-                .args(["/r", "/t", "5"])
-                .status()?;
-                if !exit.success() {
-                    return Err("Recovery is scheduled, but Windows did not accept restart; preserve the job and boot state".into());
+                // Audit RunSynchronous must request reboot with its documented
+                // return code, after the command has finished writing evidence.
+                let deferred = args[0] == "schedule-deferred";
+                if !deferred {
+                    let exit = std::process::Command::new(
+                        windows_storage::system_directory()?.join("shutdown.exe"),
+                    )
+                    .args(["/r", "/t", "5"])
+                    .status()?;
+                    if !exit.success() {
+                        return Err("Recovery is scheduled, but Windows did not accept restart; preserve the job and boot state".into());
+                    }
                 }
                 println!(
                     "{}",
-                    serde_json::json!({"scheduled":true,"digest":approval.digest()})
+                    serde_json::json!({"scheduled":true,"digest":approval.digest(),"restart_deferred":deferred})
                 );
             }
             "cancel" if args.len() == 3 => {
