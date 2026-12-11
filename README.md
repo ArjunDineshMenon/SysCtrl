@@ -1,6 +1,6 @@
 # SysCtrl
 
-A readable, private desktop system monitor built with Tauri 2, Rust, React, and TypeScript.
+A readable, private desktop system monitor built with Tauri 2, Rust, Next.js (App Router), React, and TypeScript.
 
 **Public beta, version 0.6.1.** Windows is the primary beta target. Linux and macOS builds are experimental; sensor coverage depends on the operating system, hardware, and installed drivers. Installers are currently unsigned, and macOS builds are not notarized.
 
@@ -62,10 +62,11 @@ See the [app roadmap](docs/APP-ROADMAP.md), [release gates](docs/RELEASE-GATES.m
 
 ## Architecture
 
-- `src/`: desktop interface, typed IPC contract, session history, browser preview, and unit tests.
+- `apps/desktop/`: Next.js App Router desktop interface, typed IPC bridge, session history, browser preview, and unit tests (exported statically to `apps/desktop/out/` for Tauri).
+- `apps/website/`: Next.js App Router public pages and a Cloudflare Sites worker with immutable object-storage downloads.
+- `packages/shared/`: Shared TypeScript contracts, formatting utilities, release/site helpers, theme tokens, and brand assets.
 - `src-tauri/`: Rust collectors, OS/vendor adapters, alert state machine, settings, diagnostics, metrics.
 - `tests/e2e/`: workflow/accessibility tests.
-- `website/`: Astro pages and a Sites worker with immutable object-storage downloads.
 
 Monitoring is local and account-free. Settings are saved atomically in the OS app configuration directory. Corrupt settings are reported and preserved until the user saves. Missing sensor values stay missing throughout the UI and metrics.
 

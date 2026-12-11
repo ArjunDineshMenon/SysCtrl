@@ -4,7 +4,9 @@ on:
   push:
     branches: [main]
     paths:
-      - 'website/**'
+      - 'apps/website/**'
+      - 'packages/shared/**'
+      - 'scripts/postbuild-csp.mjs'
       - 'public/**'
       - 'package-lock.json'
       - '.github/workflows/website.yml'
@@ -40,9 +42,9 @@ jobs:
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
         id: pages-artifact
         with:
-          path: website/dist
+          path: apps/website/out
       - name: Wait for the uploaded website artifact to be discoverable
-        run: node website/scripts/wait-pages-artifact.mjs
+        run: node apps/website/scripts/wait-pages-artifact.mjs
         env:
           GH_TOKEN: ${{ github.token }}
           PAGE_ARTIFACT_ID: ${{ steps.pages-artifact.outputs.artifact_id }}

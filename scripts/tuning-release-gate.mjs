@@ -11,7 +11,7 @@ export function assertTuningReleaseReady(record, revision, root = process.cwd())
   if (isAbsolute(child) || child.startsWith('..') || !child.endsWith('.md')) throw new Error('Tuning verification report must be a Markdown file inside docs.');
   if (readFileSync(report, 'utf8').trim().length < 100) throw new Error('The tuning verification report is incomplete.');
   // Approval/report commits may change docs only. This avoids embedding a commit's own hash in itself.
-  try { execFileSync('git', ['diff', '--quiet', record.source_revision, revision, '--', 'src', 'src-tauri', 'scripts', 'public', 'tests', 'sysctl-helper', 'package.json', 'package-lock.json'], { cwd: root, stdio: 'ignore' }); }
+  try { execFileSync('git', ['diff', '--quiet', record.source_revision, revision, '--', 'apps/desktop', 'packages/shared', 'src-tauri', 'scripts', 'public', 'tests', 'sysctl-helper', 'package.json', 'package-lock.json'], { cwd: root, stdio: 'ignore' }); }
   catch { throw new Error('Tuning validation does not cover the current application source, or the tested revision is unavailable.'); }
 }
 

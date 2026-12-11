@@ -7,7 +7,7 @@
     "beforeDevCommand": "npm run dev:ui",
     "devUrl": "http://127.0.0.1:1420",
     "beforeBuildCommand": "npm run build:ui",
-    "frontendDist": "../web-dist"
+    "frontendDist": "../apps/desktop/out"
   },
   "app": {
     "withGlobalTauri": false,

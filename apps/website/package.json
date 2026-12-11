@@ -1,0 +1,24 @@
+{
+  "name": "@sysctrl/website",
+  "version": "0.6.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sync:public": "node scripts/sync-assets.mjs",
+    "dev": "npm run sync:public && next dev --turbopack -H 127.0.0.1 -p 4321",
+    "build": "node scripts/build.mjs",
+    "preview": "node scripts/preview.mjs",
+    "test:assets": "node --test scripts/donation-assets.test.mjs scripts/sites-worker.test.mjs scripts/pro-account.test.mjs"
+  },
+  "dependencies": {
+    "@sysctrl/shared": "*",
+    "next": "^16.5.1",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "typescript": "^5.7.0"
+  }
+}

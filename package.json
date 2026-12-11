@@ -7,43 +7,32 @@
     "node": ">=22.12.0"
   },
   "workspaces": [
-    "website"
+    "packages/*",
+    "apps/*"
   ],
   "scripts": {
     "dev": "tauri dev",
-    "dev:ui": "vite --host 127.0.0.1",
+    "dev:ui": "npm run dev --workspace apps/desktop",
     "build": "tauri build",
-    "build:ui": "tsc --noEmit && vite build",
+    "build:ui": "npm run build --workspace apps/desktop",
     "test": "vitest run",
     "test:e2e": "playwright test tests/e2e/app.spec.ts",
     "test:native:windows": "node tests/native/windows-desktop.mjs",
     "test:e2e:website": "playwright test --config playwright.website.config.ts",
-    "test:release": "node --test scripts/release.test.mjs",
+    "test:release": "node --test scripts/release.test.mjs scripts/postbuild-csp.test.mjs",
     "check:config": "node scripts/validate-product.mjs",
-    "dev:website": "npm run dev --workspace website",
-    "build:website": "npm run build --workspace website",
+    "dev:website": "npm run dev --workspace apps/website",
+    "build:website": "npm run build --workspace apps/website",
     "check": "npm run check:config && npm run build:ui && npm test",
     "tauri": "tauri"
-  },
-  "dependencies": {
-    "@tauri-apps/api": "^2.0.0",
-    "@tauri-apps/plugin-autostart": "^2.0.0",
-    "@tauri-apps/plugin-updater": "^2.0.0",
-    "lucide-react": "^0.468.0",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.13.0",
     "@playwright/test": "^1.51.0",
     "@tauri-apps/cli": "^2.0.0",
-    "@types/react": "^19.0.0",
-    "@types/react-dom": "^19.0.0",
-    "@vitejs/plugin-react": "^6.1.1",
     "jsqr": "1.4.0",
     "pngjs": "7.0.0",
     "typescript": "^5.7.0",
-    "vite": "^8.3.2",
     "vitest": "^5.0.3"
   }
 }

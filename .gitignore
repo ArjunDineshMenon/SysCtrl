@@ -3,8 +3,16 @@ src-tauri/target/
 src-tauri/gen/
 sysctl-helper/target/
 
-# Node / npm
+# Node / npm / Next.js
 node_modules/
+.next/
+apps/*/.next/
+apps/*/out/
+apps/desktop/public/
+apps/desktop/src/legal/
+apps/desktop/next-env.d.ts
+apps/website/next-env.d.ts
+apps/website/public/favicon.svg
 web-dist/
 website/dist/
 website/.astro/

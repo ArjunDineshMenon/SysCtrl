@@ -1,0 +1,28 @@
+{
+  "name": "@sysctrl/desktop",
+  "version": "0.6.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sync:public": "node scripts/sync-public.mjs",
+    "dev": "npm run sync:public && next dev --turbopack -H 127.0.0.1 -p 1420",
+    "build": "npm run sync:public && tsc --noEmit && next build && node ../../scripts/postbuild-csp.mjs --dir out",
+    "start": "next start -H 127.0.0.1 -p 1420"
+  },
+  "dependencies": {
+    "@sysctrl/shared": "*",
+    "@tauri-apps/api": "^2.0.0",
+    "@tauri-apps/plugin-autostart": "^2.0.0",
+    "@tauri-apps/plugin-updater": "^2.0.0",
+    "lucide-react": "^0.468.0",
+    "next": "^16.5.1",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "typescript": "^5.7.0"
+  }
+}

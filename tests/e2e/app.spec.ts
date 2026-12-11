@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { demoSnapshot, demoSpecs } from '../../src/demo';
-import { defaultSettings, type DiskInventory, type GpuTuningDevice } from '../../src/types';
+import { demoSnapshot, demoSpecs } from '../../apps/desktop/src/lib/demo';
+import { defaultSettings, type DiskInventory, type GpuTuningDevice } from '../../packages/shared/src/types';
 async function navigate(page: Page, name: string) { await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name, exact: true }).click(); }
 async function activity(page: Page, name: string) { await navigate(page, 'Activity'); await page.getByRole('group', { name: 'Activity sections' }).getByRole('button', { name, exact: true }).click(); }
 
@@ -211,7 +211,7 @@ test('disk writes lock navigation and native failure requires a fresh review wit
   for (const name of ['Space & files', 'Disk management']) await expect(page.getByRole('group', { name: 'Storage sections' }).getByRole('button', { name, exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Refresh disks', exact: true })).toBeDisabled(); await expect(page.getByRole('button', { name: 'Cancel review', exact: true })).toBeDisabled(); await expect(page.getByLabel('Disk operation')).toBeDisabled();
   await page.evaluate(() => { const state = (window as MockWindow).__SYSCTRL_UI_TEST__; state.diskError = 'The disk changed before applying.'; state.finishDisk!(); });
-  await expect(page.getByRole('alert')).toContainText('The disk changed before applying.'); await expect(page.getByRole('alert')).toContainText('A Windows operation may have already changed the disk.');
+  await expect(page.getByRole('main').getByRole('alert')).toContainText('The disk changed before applying.'); await expect(page.getByRole('main').getByRole('alert')).toContainText('A Windows operation may have already changed the disk.');
   await expect(page.getByText('UI test disk change completed.', { exact: true })).toHaveCount(0); await expect(page.getByRole('heading', { name: 'Review your change' })).toHaveCount(0); await expect(nav.getByRole('button', { name: 'Home', exact: true })).toBeEnabled();
   expect(await writeCalls(page, 'apply_disk_operation')).toEqual([{ name: 'apply_disk_operation', args: { planId: 41, confirmation: 'CONFIRM DISK 3' } }]); expect((await writeCalls(page, 'get_disk_inventory')).length).toBeGreaterThanOrEqual(2);
 });
@@ -236,7 +236,7 @@ test('graphics tuning blocks invalid offsets and requires risk acknowledgment; f
   await dialog.getByLabel('I saved my work and understand this can cause instability.', { exact: true }).check(); await dialog.getByRole('button', { name: 'Apply change', exact: true }).click();
   await expect(dialog.getByRole('button', { name: 'Applying…', exact: true })).toBeDisabled(); await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeDisabled(); await page.keyboard.press('Escape'); await expect(dialog).toBeVisible();
   await page.evaluate(() => { const state = (window as MockWindow).__SYSCTRL_UI_TEST__; state.tuningError = 'The graphics driver rejected the change.'; state.finishTuning!(); });
-  await expect(dialog).toHaveCount(0); await expect(page.getByRole('alert')).toContainText('The graphics driver rejected the change.'); await expect(page.getByText('UI test graphics change confirmed by readback.', { exact: true })).toHaveCount(0); await expect(input).toHaveValue('0');
+  await expect(dialog).toHaveCount(0); await expect(page.getByRole('main').getByRole('alert')).toContainText('The graphics driver rejected the change.'); await expect(page.getByText('UI test graphics change confirmed by readback.', { exact: true })).toHaveCount(0); await expect(input).toHaveValue('0');
   expect(await writeCalls(page, 'apply_gpu_tuning')).toEqual([{ name: 'apply_gpu_tuning', args: { request: { device_id: 'ui-test-gpu', acknowledge_risk: true, action: { kind: 'graphics_offset', mhz: 100 } } } }]);
 });
 
@@ -295,7 +295,7 @@ test('CPU failure preserves explicit error and locks cancellation while a write 
   const dialog = page.getByRole('dialog', { name: 'Apply CPU power policy?' }); await dialog.getByRole('checkbox').check(); await dialog.getByRole('button', { name: 'Apply CPU policy' }).click();
   await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeDisabled(); await page.keyboard.press('Escape'); await expect(dialog).toBeVisible();
   await page.evaluate(() => { const state = (window as MockWindow).__SYSCTRL_UI_TEST__; state.tuningError = 'Windows policy API refused the setting.'; state.finishTuning!(); });
-  await expect(page.getByRole('alert')).toContainText('Windows policy API refused the setting.'); await expect(page.getByText('Policy setting verified', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('main').getByRole('alert')).toContainText('Windows policy API refused the setting.'); await expect(page.getByText('Policy setting verified', { exact: true })).toHaveCount(0);
 });
 
 test('missing CPU platform backend displays a reason and never submits a write', async ({ page }) => {
@@ -413,8 +413,8 @@ test('Windows maintenance warnings are visible and do not trigger an automatic r
   await page.getByRole('button', { name: 'Review change', exact: true }).click();
   await page.getByLabel('Disk change confirmation').fill('CONFIRM DISK 3');
   await page.getByRole('button', { name: 'Apply disk change', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('Windows reported warnings');
-  await expect(page.getByRole('alert')).toContainText('This media does not support the requested maintenance.');
+  await expect(page.getByRole('main').getByRole('alert')).toContainText('Windows reported warnings');
+  await expect(page.getByRole('main').getByRole('alert')).toContainText('This media does not support the requested maintenance.');
   expect(await writeCalls(page, 'apply_disk_operation')).toHaveLength(1);
 });
 

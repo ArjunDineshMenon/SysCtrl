@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const source = resolve(root, 'website/public/favicon.svg');
+const source = resolve(root, 'packages/shared/src/assets/favicon.svg');
 const output = resolve(root, '.tools/brand-icons');
 const cli = resolve(root, 'node_modules/@tauri-apps/cli/tauri.js');
 mkdirSync(output, { recursive: true });
@@ -20,4 +20,4 @@ for (const directory of ['src-tauri/icons', 'icons']) {
   copyFileSync(resolve(output, 'sizes/512x512.png'), resolve(root, directory, 'icon.png'));
 }
 writeFileSync(resolve(root, 'src-tauri/icons/icon.ico.b64'), readFileSync(resolve(output, 'icon.ico')).toString('base64') + '\n');
-console.log('Desktop icons rendered from website/public/favicon.svg.');
+console.log('Desktop icons rendered from packages/shared/src/assets/favicon.svg.');

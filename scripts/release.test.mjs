@@ -20,12 +20,12 @@ test('release approval permits report-only commits but refuses changes to tested
   const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   try {
     git('init', '-q'); git('config', 'user.email', 'test@example.invalid'); git('config', 'user.name', 'Release gate test');
-    mkdirSync(join(dir, 'src')); writeFileSync(join(dir, 'src', 'tuning.ts'), 'Test source'); git('add', '.'); git('commit', '-qm', 'Tested source');
+    mkdirSync(join(dir, 'apps/desktop'), { recursive: true }); writeFileSync(join(dir, 'apps/desktop', 'tuning.ts'), 'Test source'); git('add', '.'); git('commit', '-qm', 'Tested source');
     const source = git('rev-parse', 'HEAD'); mkdirSync(join(dir, 'docs')); writeFileSync(join(dir, 'docs', 'verification.md'), 'Dedicated physical test evidence. '.repeat(10)); git('add', '.'); git('commit', '-qm', 'Review record');
     const record = { schema_version: 1, status: 'approved', blockers: [], source_revision: source, verification_report: 'docs/verification.md' };
     assert.doesNotThrow(() => assertTuningReleaseReady(record, git('rev-parse', 'HEAD'), dir));
     assert.throws(() => assertTuningReleaseReady({ ...record, verification_report: '../outside.md' }, git('rev-parse', 'HEAD'), dir), /inside docs/);
-    writeFileSync(join(dir, 'src', 'tuning.ts'), 'Changed source'); git('add', '.'); git('commit', '-qm', 'Untested source');
+    writeFileSync(join(dir, 'apps/desktop', 'tuning.ts'), 'Changed source'); git('add', '.'); git('commit', '-qm', 'Untested source');
     assert.throws(() => assertTuningReleaseReady(record, git('rev-parse', 'HEAD'), dir), /current application source/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

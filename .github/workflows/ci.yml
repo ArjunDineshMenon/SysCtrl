@@ -57,7 +57,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
       - run: npm run test:e2e:website
-      - run: npm run test:assets --workspace website
+      - run: npm run test:assets --workspace apps/website
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: failure()
         with:

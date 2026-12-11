@@ -1,0 +1,13 @@
+{
+  "name": "@sysctrl/shared",
+  "version": "0.6.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./types": "./src/types.ts",
+    "./format": "./src/format.ts",
+    "./site": "./src/site.ts",
+    "./theme.css": "./src/theme.css",
+    "./favicon.svg": "./src/assets/favicon.svg"
+  }
+}
