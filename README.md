@@ -6,7 +6,7 @@ A readable, private desktop system monitor built with Tauri 2, Rust, Next.js (Ap
 
 Visit [SysCtrl](https://sysctrl.arjundineshmenon1.chatgpt.site/) for public downloads, release notes, and support. Installers are mirrored independently of the private source repository, with OS/architecture requirements and SHA-256 checksums.
 
-## Desktop features
+## Desktop Features
 
 - Home: readable CPU, memory, GPU, and network summaries; per-core CPU, cooling, and computer details expand when needed.
 - Activity: searchable/sortable apps, confirmation before ending eligible tasks, bounded one-hour session history, exports, and persistent local alerts with sustained crossings and cooldowns. Task termination stays within your user permissions; Windows ends the process and Unix sends TERM.
